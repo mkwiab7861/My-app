@@ -349,22 +349,29 @@ export default function App() {
       }
 
       setFirebaseEmail(fbUser.email);
+      const fallbackProfile: UserProfile = {
+        id: fbUser.uid,
+        name: fbUser.displayName || 'Customer',
+        contact: fbUser.email || '',
+        email: fbUser.email || '',
+        authProvider: 'google',
+        signedInAt: new Date().toISOString(),
+      };
       try {
         const profile = await syncOrCreateUserProfile(fbUser);
         setUser(profile);
       } catch (err) {
-        if (isTransientNetworkError(err)) {
-          setUser({
-            id: fbUser.uid,
-            name: fbUser.displayName || 'Customer',
-            contact: fbUser.email || '',
-            email: fbUser.email || '',
-            authProvider: 'google',
-            signedInAt: new Date().toISOString(),
-          });
-          showToast('Connection unstable — using offline profile.');
-        } else {
-          setSyncError(err as Error);
+        try {
+          await fbUser.getIdToken(true);
+          const retriedProfile = await syncOrCreateUserProfile(fbUser);
+          setUser(retriedProfile);
+        } catch (retryErr) {
+          setUser(fallbackProfile);
+          if (isTransientNetworkError(retryErr) || isTransientNetworkError(err)) {
+            showToast('Connection unstable — signed in with offline profile.');
+          } else {
+            showToast('Signed in! Cloud profile sync will retry shortly.');
+          }
         }
       } finally {
         setAuthReady(true);

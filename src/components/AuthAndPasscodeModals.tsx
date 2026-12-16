@@ -1,7 +1,67 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { Lock, ShieldCheck, X } from 'lucide-react';
+import { Copy, Check, Lock, ShieldCheck, X } from 'lucide-react';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
+
+function formatAuthError(err: unknown): {
+  message: string;
+  needsExternalBrowser: boolean;
+} {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const lower = `${code} ${raw}`.toLowerCase();
+
+  if (
+    lower.includes('popup-closed-by-user') ||
+    lower.includes('cancelled-popup-request')
+  ) {
+    return {
+      message: 'Sign-in window was closed before completing. Please tap Continue with Google again.',
+      needsExternalBrowser: false,
+    };
+  }
+  if (
+    lower.includes('popup-blocked') ||
+    lower.includes('operation-not-supported-in-this-environment') ||
+    lower.includes('web-storage-unsupported') ||
+    lower.includes('disallowed_useragent')
+  ) {
+    return {
+      message:
+        'Your browser or in-app browser (like Telegram) blocked Google Sign-In popup. Please allow popups or copy the link and open it in Chrome / Safari.',
+      needsExternalBrowser: true,
+    };
+  }
+  if (lower.includes('unauthorized-domain')) {
+    return {
+      message:
+        'This domain is waiting for Google Sign-In authorization. Please open the store in Chrome or try again shortly.',
+      needsExternalBrowser: true,
+    };
+  }
+  if (lower.includes('network-request-failed')) {
+    return {
+      message:
+        'Network connection failed during sign-in. Please check your internet connection and try again.',
+      needsExternalBrowser: false,
+    };
+  }
+  if (lower.includes('account-exists-with-different-credential')) {
+    return {
+      message:
+        'An account already exists with this email using another sign-in method.',
+      needsExternalBrowser: false,
+    };
+  }
+  return {
+    message:
+      'Could not complete Google Sign-In here. Please try again or open this link in Chrome / Safari.',
+    needsExternalBrowser: true,
+  };
+}
 
 interface AuthModalProps {
   open: boolean;
@@ -12,9 +72,14 @@ interface AuthModalProps {
 export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showBrowserHelp, setShowBrowserHelp] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setError('');
+    setShowBrowserHelp(false);
+    setCopiedUrl(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -27,16 +92,27 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const handleGoogleSignIn = async () => {
     setLoading(true);
     setError('');
+    setShowBrowserHelp(false);
     try {
       await signInWithPopup(auth, googleProvider);
       onClose();
       if (onSuccess) onSuccess();
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Google sign-in failed.';
-      setError(msg);
+      const formatted = formatAuthError(err);
+      setError(formatted.message);
+      setShowBrowserHelp(formatted.needsExternalBrowser);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCopyStoreUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -72,8 +148,27 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
         </p>
 
         {error && (
-          <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
-            {error}
+          <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 space-y-2">
+            <p>{error}</p>
+            {showBrowserHelp && (
+              <button
+                type="button"
+                onClick={handleCopyStoreUrl}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 font-semibold hover:bg-red-50"
+              >
+                {copiedUrl ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Link Copied — Open in Chrome</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Store Link for Chrome</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
 
@@ -119,6 +214,8 @@ export function PasscodeModal({
 
   useEffect(() => {
     if (!open) return;
+    setError('');
+    setCode('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -134,9 +231,7 @@ export function PasscodeModal({
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Google sign-in failed.'
-      );
+      setError(formatAuthError(err).message);
     } finally {
       setSigningIn(false);
     }

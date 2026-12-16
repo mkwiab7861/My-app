@@ -29,12 +29,16 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
     }
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'colourtradingofficial786@gmail.com' ||
+        (request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'colourtradingofficial786@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }

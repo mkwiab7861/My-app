@@ -255,6 +255,7 @@ export async function syncOrCreateUserProfile(
 ): Promise<UserProfile> {
   const path = `users/${fbUser.uid}`;
   try {
+    await fbUser.getIdToken();
     const ref = doc(db, 'users', fbUser.uid);
     const snap = await getDoc(ref);
     if (snap.exists()) {
@@ -271,7 +272,7 @@ export async function syncOrCreateUserProfile(
 
     const name = clampStr(fbUser.displayName || 'Customer', 100) || 'Customer';
     const email = clampStr(fbUser.email || '', 160);
-    const contact = clampStr(email, 120);
+    const contact = clampStr(email || name, 120);
 
     await setDoc(ref, {
       uid: fbUser.uid,
