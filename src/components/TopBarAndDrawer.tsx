@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Lock,
   Menu,
@@ -70,6 +70,25 @@ export function TopBarAndDrawer({
       ? '/src/assets/images/expert_store_logo_1797351843141.jpg'
       : storeSettings.avatarUrl;
 
+  const logoTapCountRef = useRef(0);
+  const logoTapTimerRef = useRef<number | null>(null);
+
+  const handleBrandTap = () => {
+    logoTapCountRef.current += 1;
+    if (logoTapTimerRef.current !== null) {
+      window.clearTimeout(logoTapTimerRef.current);
+    }
+    if (logoTapCountRef.current >= 5) {
+      logoTapCountRef.current = 0;
+      onRequestAdmin();
+      return;
+    }
+    logoTapTimerRef.current = window.setTimeout(() => {
+      logoTapCountRef.current = 0;
+    }, 2200);
+    handleNav('catalog');
+  };
+
   return (
     <>
       <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
@@ -87,7 +106,7 @@ export function TopBarAndDrawer({
 
             <button
               type="button"
-              onClick={() => handleNav('catalog')}
+              onClick={handleBrandTap}
               className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-violet-600 rounded-lg py-1"
             >
               <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-violet-200 bg-violet-950 shadow-xs shrink-0">
@@ -163,7 +182,11 @@ export function TopBarAndDrawer({
                     {displayStoreName}
                   </p>
                   <p className="text-xs text-slate-500 truncate">
-                    {user ? user.contact || user.email : 'Digital Marketplace'}
+                    {user
+                      ? user.username
+                        ? `@${user.username}`
+                        : user.contact || user.email
+                      : 'Digital Marketplace'}
                   </p>
                 </div>
               </div>

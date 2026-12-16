@@ -131,14 +131,15 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated buyer profile with private contact details.",
+      "description": "Authenticated member profile with username and private contact details.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9_.]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "contact": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "maxLength": 160 },
-        "authProvider": { "type": "string", "enum": ["google"] },
+        "authProvider": { "type": "string", "enum": ["password", "google"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

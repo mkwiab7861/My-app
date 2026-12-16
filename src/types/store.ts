@@ -103,10 +103,11 @@ export interface Order {
 
 export interface UserProfile {
   id: string;
+  username?: string;
   name: string;
   contact: string;
   email?: string;
-  authProvider: 'google' | 'quick';
+  authProvider: 'password' | 'google' | 'quick';
   signedInAt: string;
 }
 

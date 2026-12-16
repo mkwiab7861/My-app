@@ -31,11 +31,13 @@ import {
   createOrderInFirestore,
   deleteOrderFromFirestore,
   deleteProductFromFirestore,
+  extractUsernameFromEmail,
   fetchAdminDeliverables,
   savePaymentSettingsToFirestore,
   saveProductToFirestore,
   saveStoreSettingsToFirestore,
   seedDefaultStoreToFirestore,
+  subscribeMembers,
   subscribeOrders,
   subscribePublicStore,
   syncOrCreateUserProfile,
@@ -94,6 +96,7 @@ export default function App() {
     'loading' | 'exists' | 'missing'
   >('loading');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [members, setMembers] = useState<UserProfile[]>([]);
   const [adminDeliverables, setAdminDeliverables] = useState<
     Record<string, string>
   >({});
@@ -117,6 +120,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
+  const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(false);
   const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() =>
     loadAdminUnlocked()
   );
@@ -157,6 +161,7 @@ export default function App() {
 
   const isAdminAccount = Boolean(
     firebaseEmail &&
+      firebaseEmailVerified &&
       firebaseEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
 
@@ -265,6 +270,23 @@ export default function App() {
   }, [currentView, selectedProductId]);
 
   useEffect(() => {
+    const checkOwnerTrigger = () => {
+      try {
+        const search = new URLSearchParams(window.location.search);
+        const hash = (window.location.hash || '').toLowerCase();
+        if (search.get('owner') === '1' || hash === '#admin') {
+          setPasscodeModalOpen(true);
+        }
+      } catch {
+        // ignore URL error
+      }
+    };
+    checkOwnerTrigger();
+    window.addEventListener('hashchange', checkOwnerTrigger);
+    return () => window.removeEventListener('hashchange', checkOwnerTrigger);
+  }, []);
+
+  useEffect(() => {
     const handlePopState = () => {
       const parsed = parseHashNavState();
       setCurrentView(parsed.view || 'catalog');
@@ -341,20 +363,29 @@ export default function App() {
       if (!fbUser) {
         setUser(null);
         setFirebaseEmail(null);
+        setFirebaseEmailVerified(false);
         setAdminUnlocked(false);
         setAdminDeliverables({});
         setOrders([]);
+        setMembers([]);
         setAuthReady(true);
         return;
       }
 
+      const verified =
+        fbUser.emailVerified ||
+        fbUser.providerData.some((p) => p.providerId === 'google.com');
       setFirebaseEmail(fbUser.email);
+      setFirebaseEmailVerified(verified);
+
+      const derivedUsername = extractUsernameFromEmail(fbUser.email);
       const fallbackProfile: UserProfile = {
         id: fbUser.uid,
-        name: fbUser.displayName || 'Customer',
-        contact: fbUser.email || '',
+        username: derivedUsername || undefined,
+        name: fbUser.displayName || derivedUsername || 'Member',
+        contact: derivedUsername ? `@${derivedUsername}` : fbUser.email || '',
         email: fbUser.email || '',
-        authProvider: 'google',
+        authProvider: derivedUsername ? 'password' : 'google',
         signedInAt: new Date().toISOString(),
       };
       try {
@@ -408,11 +439,11 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 3. Authenticated orders live subscription + admin deliverables fetch
+  // 3. Authenticated orders live subscription + admin deliverables & members
   const uid = user?.id;
   useEffect(() => {
     if (!authReady || !uid) return;
-    const unsub = subscribeOrders(
+    const unsubOrders = subscribeOrders(
       uid,
       isAdminAccount,
       (cloudOrders) => setOrders(cloudOrders),
@@ -425,7 +456,19 @@ export default function App() {
       }
     );
 
+    let unsubMembers: (() => void) | undefined;
     if (isAdminAccount) {
+      unsubMembers = subscribeMembers(
+        (cloudMembers) => setMembers(cloudMembers),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          } else {
+            setSyncError(err);
+          }
+        }
+      );
+
       fetchAdminDeliverables()
         .then((map) => setAdminDeliverables(map))
         .catch((err) => {
@@ -435,9 +478,14 @@ export default function App() {
             setSyncError(err as Error);
           }
         });
+    } else {
+      setMembers([]);
     }
 
-    return unsub;
+    return () => {
+      unsubOrders();
+      if (unsubMembers) unsubMembers();
+    };
   }, [authReady, uid, isAdminAccount]);
 
   const selectedProduct = useMemo(
@@ -1086,6 +1134,7 @@ export default function App() {
             paymentSettings={paymentSettings}
             products={products}
             orders={orders}
+            members={members}
             adminDeliverables={adminDeliverables}
             isCloudSeeded={isCloudSeeded}
             onBackToCatalog={() => navigateTo('catalog')}
@@ -1153,24 +1202,28 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={() => showToast('Signed in with Google')}
+        onSuccess={(mode) =>
+          showToast(
+            mode === 'signup'
+              ? 'Account created & signed in'
+              : 'Signed in successfully'
+          )
+        }
       />
 
-      {isAdminAccount && (
-        <PasscodeModal
-          open={passcodeModalOpen}
-          expectedPasscode={storeSettings.adminPasscode}
-          currentEmail={firebaseEmail}
-          isAdminAccount={isAdminAccount}
-          onClose={() => setPasscodeModalOpen(false)}
-          onSuccess={() => {
-            setAdminUnlocked(true);
-            setPasscodeModalOpen(false);
-            navigateTo('admin');
-            showToast('Admin / Edit Mode unlocked');
-          }}
-        />
-      )}
+      <PasscodeModal
+        open={passcodeModalOpen}
+        expectedPasscode={storeSettings.adminPasscode}
+        currentEmail={firebaseEmail}
+        isAdminAccount={isAdminAccount}
+        onClose={() => setPasscodeModalOpen(false)}
+        onSuccess={() => {
+          setAdminUnlocked(true);
+          setPasscodeModalOpen(false);
+          navigateTo('admin');
+          showToast('Admin / Edit Mode unlocked');
+        }}
+      />
 
       {toastMessage && (
         <div

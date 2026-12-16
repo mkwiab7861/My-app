@@ -189,7 +189,7 @@ export function CheckoutView({
             onClick={onOpenAuth}
             className="min-h-[42px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold self-start sm:self-auto"
           >
-            Sign in with Google to Submit
+            Create Account / Sign In
           </button>
         )}
       </div>
@@ -354,7 +354,9 @@ export function CheckoutView({
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                   <UserCheck className="w-3.5 h-3.5" />
                   <span className="truncate max-w-[140px]">
-                    {user.email || user.name}
+                    {user.username
+                      ? `@${user.username}`
+                      : user.email || user.name}
                   </span>
                 </span>
               )}
@@ -445,7 +447,7 @@ export function CheckoutView({
                 onClick={onOpenAuth}
                 className="w-full min-h-[48px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
               >
-                <span>Sign in with Google & Submit Order</span>
+                <span>Create Account / Sign In &amp; Submit Order</span>
               </button>
             )}
           </form>

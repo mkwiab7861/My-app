@@ -1,4 +1,9 @@
-import { User as FirebaseUser } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  User as FirebaseUser,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -19,7 +24,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
 } from '../data/defaultStore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Order,
   OrderItem,
@@ -30,6 +35,54 @@ import {
   StoreSettings,
   UserProfile,
 } from '../types/store';
+
+const MEMBER_AUTH_DOMAIN = 'member.expertstore.app';
+const RESERVED_USERNAMES = new Set([
+  'admin',
+  'owner',
+  'superadmin',
+  'root',
+  'support',
+  'system',
+  'colourtradingofficial786',
+]);
+
+interface PendingSignupDraft {
+  authEmail: string;
+  username: string;
+  name: string;
+  contact: string;
+}
+
+let pendingSignupDraft: PendingSignupDraft | null = null;
+const inFlightProfileSyncs = new Map<string, Promise<UserProfile>>();
+
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_.]/g, '');
+}
+
+export function isReservedUsername(username: string): boolean {
+  return RESERVED_USERNAMES.has(normalizeUsername(username));
+}
+
+export function usernameToAuthEmail(username: string): string {
+  const clean = normalizeUsername(username);
+  return `${clean}@${MEMBER_AUTH_DOMAIN}`;
+}
+
+export function extractUsernameFromEmail(email: string | null | undefined): string {
+  if (!email) return '';
+  const lower = email.trim().toLowerCase();
+  const suffix = `@${MEMBER_AUTH_DOMAIN}`;
+  if (lower.endsWith(suffix)) {
+    return lower.slice(0, -suffix.length);
+  }
+  return '';
+}
 
 function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) {
@@ -253,48 +306,214 @@ export async function fetchAdminDeliverables(): Promise<
 export async function syncOrCreateUserProfile(
   fbUser: FirebaseUser
 ): Promise<UserProfile> {
-  const path = `users/${fbUser.uid}`;
-  try {
-    await fbUser.getIdToken();
-    const ref = doc(db, 'users', fbUser.uid);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const d = snap.data();
-      return {
-        id: String(d.uid || fbUser.uid),
-        name: String(d.name || fbUser.displayName || 'Customer'),
-        contact: String(d.contact || fbUser.email || ''),
-        email: String(d.email || fbUser.email || ''),
-        authProvider: 'google',
-        signedInAt: timestampToIso(d.createdAt),
-      };
-    }
-
-    const name = clampStr(fbUser.displayName || 'Customer', 100) || 'Customer';
-    const email = clampStr(fbUser.email || '', 160);
-    const contact = clampStr(email || name, 120);
-
-    await setDoc(ref, {
-      uid: fbUser.uid,
-      name,
-      contact,
-      email,
-      authProvider: 'google',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    return {
-      id: fbUser.uid,
-      name,
-      contact,
-      email,
-      authProvider: 'google',
-      signedInAt: new Date().toISOString(),
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  const existingPromise = inFlightProfileSyncs.get(fbUser.uid);
+  if (existingPromise) {
+    return existingPromise;
   }
+
+  const runSync = async (): Promise<UserProfile> => {
+    const path = `users/${fbUser.uid}`;
+    try {
+      await fbUser.getIdToken();
+      const ref = doc(db, 'users', fbUser.uid);
+      const snap = await getDoc(ref);
+      const derivedUsername = extractUsernameFromEmail(fbUser.email);
+      const matchingDraft =
+        pendingSignupDraft &&
+        fbUser.email &&
+        fbUser.email.toLowerCase() === pendingSignupDraft.authEmail.toLowerCase()
+          ? pendingSignupDraft
+          : null;
+
+      if (snap.exists()) {
+        const d = snap.data();
+        const storedUsername =
+          typeof d.username === 'string' && d.username.trim()
+            ? d.username.trim()
+            : derivedUsername || matchingDraft?.username || undefined;
+        const storedProvider: UserProfile['authProvider'] =
+          d.authProvider === 'password'
+            ? 'password'
+            : d.authProvider === 'google'
+            ? 'google'
+            : derivedUsername
+            ? 'password'
+            : 'google';
+        return {
+          id: String(d.uid || fbUser.uid),
+          username: storedUsername,
+          name: String(
+            d.name || matchingDraft?.name || fbUser.displayName || 'Member'
+          ),
+          contact: String(
+            d.contact || matchingDraft?.contact || storedUsername || fbUser.email || ''
+          ),
+          email: String(d.email || fbUser.email || ''),
+          authProvider: storedProvider,
+          signedInAt: timestampToIso(d.createdAt),
+        };
+      }
+
+      const username = matchingDraft?.username || derivedUsername;
+      const name =
+        clampStr(matchingDraft?.name || fbUser.displayName || username || 'Member', 100) ||
+        'Member';
+      const email = clampStr(fbUser.email || '', 160);
+      const contact = clampStr(
+        matchingDraft?.contact || (username ? `@${username}` : email || name),
+        120
+      );
+      const authProvider: 'password' | 'google' =
+        matchingDraft || derivedUsername ? 'password' : 'google';
+
+      const payload: Record<string, unknown> = {
+        uid: fbUser.uid,
+        name,
+        contact,
+        email,
+        authProvider,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (username && username.length >= 2) {
+        payload.username = clampStr(username, 40);
+      }
+
+      await setDoc(ref, payload);
+
+      return {
+        id: fbUser.uid,
+        username: username || undefined,
+        name,
+        contact,
+        email,
+        authProvider,
+        signedInAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } finally {
+      inFlightProfileSyncs.delete(fbUser.uid);
+    }
+  };
+
+  const promise = runSync();
+  inFlightProfileSyncs.set(fbUser.uid, promise);
+  return promise;
+}
+
+export async function registerMemberWithPassword(input: {
+  username: string;
+  name: string;
+  contact: string;
+  password: string;
+}): Promise<UserProfile> {
+  const cleanUsername = normalizeUsername(input.username);
+  if (cleanUsername.length < 3 || cleanUsername.length > 30) {
+    throw new Error(
+      'Username must be 3–30 characters using only letters, numbers, _ or .'
+    );
+  }
+  if (isReservedUsername(cleanUsername)) {
+    throw new Error('This username is reserved. Please choose another username.');
+  }
+
+  const cleanName = clampStr(input.name, 100);
+  const cleanContact = clampStr(input.contact, 120);
+  if (!cleanName) {
+    throw new Error('Please enter your full name.');
+  }
+  if (!cleanContact) {
+    throw new Error('Please enter your Telegram ID or contact number.');
+  }
+
+  const authEmail = usernameToAuthEmail(cleanUsername);
+  pendingSignupDraft = {
+    authEmail,
+    username: cleanUsername,
+    name: cleanName,
+    contact: cleanContact,
+  };
+
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      auth,
+      authEmail,
+      input.password
+    );
+    await updateProfile(cred.user, { displayName: cleanName }).catch(
+      () => undefined
+    );
+    return await syncOrCreateUserProfile(cred.user);
+  } finally {
+    pendingSignupDraft = null;
+  }
+}
+
+export async function signInMemberWithPassword(
+  usernameOrEmail: string,
+  password: string
+): Promise<UserProfile> {
+  const raw = usernameOrEmail.trim();
+  const loginEmail = raw.includes('@')
+    ? raw.toLowerCase()
+    : usernameToAuthEmail(raw);
+
+  if (!raw || loginEmail.startsWith('@')) {
+    throw new Error('Please enter a valid username.');
+  }
+
+  const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
+  return await syncOrCreateUserProfile(cred.user);
+}
+
+export function subscribeMembers(
+  onMembers: (members: UserProfile[]) => void,
+  onSyncError: (err: Error) => void
+): () => void {
+  const membersQuery = query(collection(db, 'users'), limit(200));
+  return onSnapshot(
+    membersQuery,
+    (snapshot) => {
+      const list: UserProfile[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        const email = String(d.email || '');
+        const derivedUsername = extractUsernameFromEmail(email);
+        const username =
+          typeof d.username === 'string' && d.username.trim()
+            ? d.username.trim()
+            : derivedUsername || undefined;
+        return {
+          id: String(d.uid || docSnap.id),
+          username,
+          name: String(d.name || 'Member'),
+          contact: String(d.contact || ''),
+          email,
+          authProvider:
+            d.authProvider === 'password'
+              ? 'password'
+              : d.authProvider === 'google'
+              ? 'google'
+              : derivedUsername
+              ? 'password'
+              : 'google',
+          signedInAt: timestampToIso(d.createdAt),
+        };
+      });
+      list.sort(
+        (a, b) =>
+          new Date(b.signedInAt).getTime() - new Date(a.signedInAt).getTime()
+      );
+      onMembers(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'users');
+      } catch (e) {
+        onSyncError(e as Error);
+      }
+    }
+  );
 }
 
 export async function updateUserProfileInFirestore(

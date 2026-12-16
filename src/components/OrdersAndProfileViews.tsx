@@ -227,6 +227,16 @@ export function ProfileView({
   const [contact, setContact] = useState(user?.contact || '');
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const userId = user?.id;
+  const userName = user?.name || '';
+  const userContact = user?.contact || '';
+  if (userId && name === '' && userName !== '') {
+    setName(userName);
+  }
+  if (userId && contact === '' && userContact !== '') {
+    setContact(userContact);
+  }
+
   const approvedCount = orders.filter(
     (o) => o.status === 'Verified / Approved'
   ).length;
@@ -260,14 +270,14 @@ export function ProfileView({
             Sign in to Your Account
           </h1>
           <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-            Save your contact details for faster checkout and keep track of all your verified downloads in one place.
+            Create an account with a simple username &amp; password so your orders and downloads stay saved permanently.
           </p>
           <button
             type="button"
             onClick={onOpenAuth}
             className="mt-5 min-h-[46px] px-6 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold"
           >
-            Sign in Now
+            Create Account / Sign In
           </button>
         </div>
       ) : (
@@ -282,10 +292,10 @@ export function ProfileView({
                   {user.name}
                 </h1>
                 <p className="text-xs text-slate-500">
-                  {user.email || user.contact} ·{' '}
+                  {user.username ? `@${user.username}` : user.email || user.contact} ·{' '}
                   {user.authProvider === 'google'
-                    ? 'Google Account'
-                    : 'Quick Contact Login'}
+                    ? 'Verified Owner Account'
+                    : 'Member Account'}
                 </p>
               </div>
             </div>

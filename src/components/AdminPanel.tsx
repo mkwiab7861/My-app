@@ -11,8 +11,10 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -30,6 +32,7 @@ import {
   ProductFormat,
   StoreDataBackup,
   StoreSettings,
+  UserProfile,
 } from '../types/store';
 import {
   compressProductImageForStorage,
@@ -48,6 +51,7 @@ interface AdminPanelProps {
   paymentSettings: PaymentSettings;
   products: Product[];
   orders: Order[];
+  members: UserProfile[];
   adminDeliverables: Record<string, string>;
   isCloudSeeded: boolean;
   onBackToCatalog: () => void;
@@ -64,7 +68,13 @@ interface AdminPanelProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'orders' | 'products' | 'store' | 'payments' | 'backup';
+type AdminTab =
+  | 'orders'
+  | 'members'
+  | 'products'
+  | 'store'
+  | 'payments'
+  | 'backup';
 
 const EMPTY_PRODUCT: Product = {
   id: '',
@@ -99,6 +109,7 @@ export function AdminPanel({
   paymentSettings,
   products,
   orders,
+  members,
   adminDeliverables,
   isCloudSeeded,
   onBackToCatalog,
@@ -115,6 +126,7 @@ export function AdminPanel({
   onNotify,
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(() => loadAdminTab());
+  const [memberSearch, setMemberSearch] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -510,6 +522,7 @@ export function AdminPanel({
                   ? `Orders (${pendingOrdersCount} Pending)`
                   : `Orders (${orders.length})`,
             },
+            { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
             { id: 'store', label: 'Store & Support' },
             { id: 'payments', label: 'NayaPay / USDT' },
@@ -547,6 +560,7 @@ export function AdminPanel({
           ) : (
             orders.map((order) => {
               const isApproved = order.status === 'Verified / Approved';
+              const member = members.find((m) => m.id === order.userId);
               return (
                 <div
                   key={order.id}
@@ -554,10 +568,15 @@ export function AdminPanel({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500">
                         <span className="font-bold text-slate-900">
                           {order.id}
                         </span>
+                        {member?.username && (
+                          <span className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 font-semibold">
+                            @{member.username}
+                          </span>
+                        )}
                         <span>·</span>
                         <span>
                           {new Date(order.createdAt).toLocaleString()}
@@ -634,6 +653,117 @@ export function AdminPanel({
               );
             })
           )}
+        </div>
+      )}
+
+      {/* TAB 2: REGISTERED MEMBERS */}
+      {activeTab === 'members' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-display font-bold text-sm sm:text-base text-slate-900">
+                  Saved Members ({members.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Every member who signed up with username &amp; password is saved permanently in Cloud Firestore.
+                </p>
+              </div>
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search name, @username, contact..."
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs"
+              />
+            </div>
+          </div>
+
+          {(() => {
+            const q = memberSearch.trim().toLowerCase();
+            const filteredMembers = members.filter((m) => {
+              if (!q) return true;
+              return (
+                m.name.toLowerCase().includes(q) ||
+                (m.username || '').toLowerCase().includes(q) ||
+                m.contact.toLowerCase().includes(q) ||
+                (m.email || '').toLowerCase().includes(q)
+              );
+            });
+
+            if (filteredMembers.length === 0) {
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                  {members.length === 0
+                    ? 'No registered members yet.'
+                    : 'No members match your search.'}
+                </div>
+              );
+            }
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filteredMembers.map((member) => {
+                  const memberOrders = orders.filter(
+                    (o) => o.userId === member.id
+                  );
+                  const approvedCount = memberOrders.filter(
+                    (o) => o.status === 'Verified / Approved'
+                  ).length;
+
+                  return (
+                    <div
+                      key={member.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-violet-100 text-violet-800 font-display font-bold text-sm flex items-center justify-center shrink-0">
+                          {member.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-display font-semibold text-sm text-slate-900 truncate">
+                              {member.name}
+                            </p>
+                            {member.username && (
+                              <span className="text-[11px] font-mono font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-md px-1.5 py-0.5">
+                                @{member.username}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 truncate">
+                            Contact: <span className="font-medium">{member.contact || '—'}</span>
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-400">
+                            Joined {new Date(member.signedInAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 space-y-1">
+                        <span className="inline-block px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-mono font-semibold">
+                          {memberOrders.length}{' '}
+                          {memberOrders.length === 1 ? 'order' : 'orders'}
+                        </span>
+                        {approvedCount > 0 && (
+                          <p className="text-[11px] font-medium text-emerald-700">
+                            {approvedCount} approved
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 

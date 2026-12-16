@@ -49,7 +49,13 @@ export interface CheckoutDraft {
   transactionId: string;
 }
 
-export type AdminTabType = 'orders' | 'products' | 'store' | 'payments' | 'backup';
+export type AdminTabType =
+  | 'orders'
+  | 'members'
+  | 'products'
+  | 'store'
+  | 'payments'
+  | 'backup';
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -328,6 +334,7 @@ export function clearCheckoutDraft(): void {
 
 const VALID_ADMIN_TABS: AdminTabType[] = [
   'orders',
+  'members',
   'products',
   'store',
   'payments',
