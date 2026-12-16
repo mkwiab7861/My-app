@@ -1,0 +1,182 @@
+import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { CartItem, Product } from '../types/store';
+import { ResilientImage } from './ResilientImage';
+
+interface CartDrawerProps {
+  open: boolean;
+  cart: CartItem[];
+  products: Product[];
+  onClose: () => void;
+  onUpdateQty: (productId: string, delta: number) => void;
+  onRemoveItem: (productId: string) => void;
+  onCheckout: () => void;
+}
+
+export function CartDrawer({
+  open,
+  cart,
+  products,
+  onClose,
+  onUpdateQty,
+  onRemoveItem,
+  onCheckout,
+}: CartDrawerProps) {
+  if (!open) return null;
+
+  const resolvedItems = cart
+    .map((item) => {
+      const product = products.find((p) => p.id === item.productId);
+      return product ? { ...item, product } : null;
+    })
+    .filter((entry): entry is { productId: string; quantity: number; product: Product } => Boolean(entry));
+
+  const totalPkr = resolvedItems.reduce(
+    (sum, item) => sum + item.product.pricePkr * item.quantity,
+    0
+  );
+  const totalUsdt = resolvedItems.reduce(
+    (sum, item) => sum + item.product.priceUsdt * item.quantity,
+    0
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Shopping cart"
+    >
+      <div
+        className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px]"
+        onClick={onClose}
+      />
+
+      <aside className="relative z-10 w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-slate-200">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="font-display font-bold text-lg text-slate-900">
+              Your Cart
+            </h2>
+            <p className="text-xs text-slate-500 tabular-nums">
+              {resolvedItems.reduce((acc, i) => acc + i.quantity, 0)} items selected
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close cart"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {resolvedItems.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+                <ShoppingBag className="w-6 h-6" />
+              </div>
+              <p className="font-display font-semibold text-slate-800">
+                Your cart is empty
+              </p>
+              <p className="mt-1 text-xs text-slate-500 max-w-[240px]">
+                Add any paid APK, HTML analyzer, or video guide to checkout with NayaPay or USDT.
+              </p>
+            </div>
+          ) : (
+            resolvedItems.map(({ product, quantity }) => (
+              <div
+                key={product.id}
+                className="flex gap-3 p-3 rounded-xl border border-slate-200 bg-white"
+              >
+                <div className="w-20 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                  <ResilientImage
+                    src={product.previewImage}
+                    alt={product.title}
+                    format={product.format}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[11px] font-mono text-slate-500">
+                    {product.format} · {product.fileSize}
+                  </p>
+                  <h3 className="font-display font-semibold text-sm text-slate-900 truncate">
+                    {product.title}
+                  </h3>
+                  <div className="mt-1 flex items-baseline gap-2 tabular-nums">
+                    <span className="text-sm font-bold text-slate-900">
+                      Rs {(product.pricePkr * quantity).toLocaleString()}
+                    </span>
+                    <span className="text-xs font-mono text-slate-500">
+                      ${(product.priceUsdt * quantity).toFixed(1)} USDT
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between">
+                    <div className="inline-flex items-center border border-slate-200 rounded-lg bg-slate-50">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateQty(product.id, -1)}
+                        aria-label="Decrease quantity"
+                        className="w-9 h-9 flex items-center justify-center text-slate-600 hover:text-slate-900"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-2.5 text-xs font-mono font-semibold tabular-nums">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateQty(product.id, 1)}
+                        aria-label="Increase quantity"
+                        className="w-9 h-9 flex items-center justify-center text-slate-600 hover:text-slate-900"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onRemoveItem(product.id)}
+                      aria-label={`Remove ${product.title}`}
+                      className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {resolvedItems.length > 0 && (
+          <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-600 font-medium">Total Payable</span>
+              <div className="text-right tabular-nums">
+                <p className="font-display font-bold text-lg text-slate-900">
+                  Rs {totalPkr.toLocaleString()}
+                </p>
+                <p className="text-xs font-mono text-violet-700">
+                  ${totalUsdt.toFixed(2)} USDT
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onCheckout}
+              className="w-full min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+            >
+              <span>Proceed to Checkout</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}

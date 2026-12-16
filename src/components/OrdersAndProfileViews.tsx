@@ -1,0 +1,386 @@
+import { FormEvent, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Download,
+  LogOut,
+  Package,
+  Send,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
+import { Order, OrderItem, StoreSettings, UserProfile } from '../types/store';
+
+interface OrdersViewProps {
+  orders: Order[];
+  storeSettings: StoreSettings;
+  onBackToCatalog: () => void;
+  onDownloadItem: (item: OrderItem) => void;
+}
+
+export function OrdersView({
+  orders,
+  storeSettings,
+  onBackToCatalog,
+  onDownloadItem,
+}: OrdersViewProps) {
+  const telegramBase = (
+    storeSettings.supportTelegramSupport ||
+    storeSettings.supportTelegram ||
+    ''
+  ).trim();
+  const telegramHrefBase = /^https?:\/\//i.test(telegramBase)
+    ? telegramBase.replace(/\/+$/, '')
+    : `https://t.me/${telegramBase.replace(/^@/, '')}`;
+
+  return (
+    <section className="max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+      <button
+        type="button"
+        onClick={onBackToCatalog}
+        className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5 rounded-xl px-2 -ml-2 hover:bg-white transition-colors"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        <span>Back to Catalog</span>
+      </button>
+
+      <div className="mb-6">
+        <h1 className="font-display font-bold text-2xl text-slate-900">
+          My Orders
+        </h1>
+        <p className="text-sm text-slate-500 mt-0.5">
+          Track payment verification and download your verified digital files.
+        </p>
+      </div>
+
+      {orders.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <Package className="w-6 h-6" />
+          </div>
+          <h2 className="font-display font-semibold text-base text-slate-900">
+            No orders submitted yet
+          </h2>
+          <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
+            Browse the catalog to download free tools or purchase a paid package via NayaPay or USDT.
+          </p>
+          <button
+            type="button"
+            onClick={onBackToCatalog}
+            className="mt-5 min-h-[44px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold"
+          >
+            Browse Catalog
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {orders.map((order) => {
+            const isApproved = order.status === 'Verified / Approved';
+            return (
+              <article
+                key={order.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
+                      <span className="font-semibold text-slate-800">
+                        {order.id}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {new Date(order.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="text-sm font-medium text-slate-700 mt-1">
+                      {order.buyerName} ·{' '}
+                      <span className="text-slate-500">{order.buyerContact}</span>
+                    </p>
+                  </div>
+
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                      isApproved
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {isApproved ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Clock className="w-3.5 h-3.5" />
+                    )}
+                    <span>{order.status}</span>
+                  </div>
+                </div>
+
+                {/* Payment Metadata */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+                  <div>
+                    <span className="text-slate-500 block">Payment Method</span>
+                    <span className="font-semibold text-slate-900">
+                      {order.paymentMethod}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Amount Paid</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {order.amountPaid}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Transaction ID</span>
+                    <span className="font-mono font-semibold text-slate-900 break-all">
+                      {order.transactionId}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Items & Unlocked Downloads */}
+                <div className="space-y-2.5">
+                  {order.items.map((item) => (
+                    <div
+                      key={`${order.id}-${item.productId}`}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-display font-semibold text-sm text-slate-900 truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-xs font-mono text-slate-500 truncate">
+                          {item.format} · {item.fileName} · {item.fileSize}
+                        </p>
+                      </div>
+
+                      {isApproved ? (
+                        <button
+                          type="button"
+                          onClick={() => onDownloadItem(item)}
+                          className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>Download File</span>
+                        </button>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-500 shrink-0">
+                          Unlocks after verification
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {!isApproved && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
+                    <span>
+                      Usually verified within 5–15 minutes. Admin can also approve inside Admin Mode.
+                    </span>
+                    <a
+                      href={`${telegramHrefBase}?text=${encodeURIComponent(
+                        `Hello, please verify my order ${order.id} (TID: ${order.transactionId})`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-sky-700 hover:underline"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send TID on Telegram</span>
+                    </a>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface ProfileViewProps {
+  user: UserProfile | null;
+  orders: Order[];
+  onBackToCatalog: () => void;
+  onOpenAuth: () => void;
+  onUpdateProfile: (name: string, contact: string) => void;
+  onSignOut: () => void;
+  onGoToOrders: () => void;
+}
+
+export function ProfileView({
+  user,
+  orders,
+  onBackToCatalog,
+  onOpenAuth,
+  onUpdateProfile,
+  onSignOut,
+  onGoToOrders,
+}: ProfileViewProps) {
+  const [name, setName] = useState(user?.name || '');
+  const [contact, setContact] = useState(user?.contact || '');
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const approvedCount = orders.filter(
+    (o) => o.status === 'Verified / Approved'
+  ).length;
+  const pendingCount = orders.length - approvedCount;
+
+  const handleSave = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !contact.trim()) return;
+    onUpdateProfile(name.trim(), contact.trim());
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  return (
+    <section className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+      <button
+        type="button"
+        onClick={onBackToCatalog}
+        className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5 rounded-xl px-2 -ml-2 hover:bg-white transition-colors"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        <span>Back to Catalog</span>
+      </button>
+
+      {!user ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-700 flex items-center justify-center mx-auto mb-3">
+            <User className="w-6 h-6" />
+          </div>
+          <h1 className="font-display font-bold text-xl text-slate-900">
+            Sign in to Your Account
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
+            Save your contact details for faster checkout and keep track of all your verified downloads in one place.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="mt-5 min-h-[46px] px-6 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold"
+          >
+            Sign in Now
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-full bg-violet-700 text-white font-display font-bold text-lg flex items-center justify-center">
+                {user.name.charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <h1 className="font-display font-bold text-xl text-slate-900">
+                  {user.name}
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {user.email || user.contact} ·{' '}
+                  {user.authProvider === 'google'
+                    ? 'Google Account'
+                    : 'Quick Contact Login'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+
+          {/* Stats */}
+          <div className="grid grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={onGoToOrders}
+              className="bg-white rounded-2xl border border-slate-200 p-4 text-left hover:border-violet-300 transition-colors"
+            >
+              <p className="text-xs text-slate-500">Total Orders</p>
+              <p className="mt-1 font-display font-bold text-2xl text-slate-900 tabular-nums">
+                {orders.length}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={onGoToOrders}
+              className="bg-white rounded-2xl border border-slate-200 p-4 text-left hover:border-emerald-300 transition-colors"
+            >
+              <p className="text-xs text-slate-500">Verified</p>
+              <p className="mt-1 font-display font-bold text-2xl text-emerald-600 tabular-nums">
+                {approvedCount}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={onGoToOrders}
+              className="bg-white rounded-2xl border border-slate-200 p-4 text-left hover:border-amber-300 transition-colors"
+            >
+              <p className="text-xs text-slate-500">Pending</p>
+              <p className="mt-1 font-display font-bold text-2xl text-amber-600 tabular-nums">
+                {pendingCount}
+              </p>
+            </button>
+          </div>
+
+          {/* Update Contact Form */}
+          <form
+            onSubmit={handleSave}
+            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-semibold text-base text-slate-900">
+                Account & Delivery Contact
+              </h2>
+              {savedNotice && (
+                <span className="text-xs font-semibold text-emerald-600 inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Saved
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Telegram ID or Contact
+                </label>
+                <input
+                  type="text"
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
+            >
+              Update Details
+            </button>
+          </form>
+        </div>
+      )}
+    </section>
+  );
+}

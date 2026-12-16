@@ -1,0 +1,1786 @@
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  CloudUpload,
+  Download,
+  ImageUp,
+  Lock,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PRODUCTS,
+  DEFAULT_STORE_SETTINGS,
+  PRESET_IMAGES,
+} from '../data/defaultStore';
+import {
+  Order,
+  OrderStatus,
+  PaymentSettings,
+  Product,
+  ProductFormat,
+  StoreDataBackup,
+  StoreSettings,
+} from '../types/store';
+import {
+  compressProductImageForStorage,
+  encodeQrImageForStorage,
+} from '../utils/qrDecoder';
+import { buildBackupPayload } from '../utils/storage';
+import { PaymentQrBox } from './PaymentQrBox';
+import { ResilientImage } from './ResilientImage';
+
+interface AdminPanelProps {
+  storeSettings: StoreSettings;
+  paymentSettings: PaymentSettings;
+  products: Product[];
+  orders: Order[];
+  adminDeliverables: Record<string, string>;
+  isCloudSeeded: boolean;
+  onBackToCatalog: () => void;
+  onLockAdmin: () => void;
+  onSaveStoreSettings: (next: StoreSettings) => Promise<void>;
+  onSavePaymentSettings: (next: PaymentSettings) => Promise<void>;
+  onSaveProduct: (product: Product, isNew: boolean) => Promise<void>;
+  onDeleteProduct: (productId: string) => Promise<void>;
+  onClearAllProducts: () => Promise<void>;
+  onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
+  onDeleteOrder: (orderId: string) => Promise<void>;
+  onSeedDefaultCatalog: () => Promise<void>;
+  onImportBackup: (backup: StoreDataBackup) => Promise<void>;
+  onNotify: (msg: string) => void;
+}
+
+type AdminTab = 'orders' | 'products' | 'store' | 'payments' | 'backup';
+
+const EMPTY_PRODUCT: Product = {
+  id: '',
+  brandPrefix: 'AWE',
+  format: 'HTML',
+  fileSize: '500 KB',
+  fileName: 'NEW_TOOL.html',
+  title: '',
+  subtitle: 'Password ke liye DM karein',
+  description: '',
+  isFree: false,
+  pricePkr: 500,
+  originalPricePkr: 650,
+  priceUsdt: 1.8,
+  discountBadge: '20% OFF',
+  offerTag: 'Launch Offer',
+  deliveryNote: 'Direct Verified',
+  noteBox: '',
+  bonusNote: '',
+  previewImage: PRESET_IMAGES[0].url,
+  thumbnails: [
+    PRESET_IMAGES[0].url,
+    PRESET_IMAGES[3].url,
+    PRESET_IMAGES[4].url,
+  ],
+  downloadUrl: '',
+  createdAt: '',
+};
+
+export function AdminPanel({
+  storeSettings,
+  paymentSettings,
+  products,
+  orders,
+  adminDeliverables,
+  isCloudSeeded,
+  onBackToCatalog,
+  onLockAdmin,
+  onSaveStoreSettings,
+  onSavePaymentSettings,
+  onSaveProduct,
+  onDeleteProduct,
+  onClearAllProducts,
+  onUpdateOrderStatus,
+  onDeleteOrder,
+  onSeedDefaultCatalog,
+  onImportBackup,
+  onNotify,
+}: AdminPanelProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
+  const [saving, setSaving] = useState(false);
+
+  const [storeDraft, setStoreDraft] = useState<StoreSettings>(storeSettings);
+  const [paymentDraft, setPaymentDraft] =
+    useState<PaymentSettings>(paymentSettings);
+
+  useEffect(() => {
+    setStoreDraft(storeSettings);
+  }, [storeSettings]);
+
+  useEffect(() => {
+    setPaymentDraft(paymentSettings);
+  }, [paymentSettings]);
+
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(
+    null
+  );
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [uploadingQrField, setUploadingQrField] = useState<
+    'nayapayQrUrl' | 'usdtQrUrl' | null
+  >(null);
+  const [uploadingSlideIdx, setUploadingSlideIdx] = useState<number | null>(
+    null
+  );
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const pendingOrdersCount = orders.filter(
+    (o) => o.status === 'Pending Verification'
+  ).length;
+
+  const handleSaveStoreForm = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSaveStoreSettings(storeDraft);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSavePaymentForm = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSavePaymentSettings(paymentDraft);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadQrImage = async (
+    field: 'nayapayQrUrl' | 'usdtQrUrl',
+    label: string,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingQrField(field);
+    try {
+      const encodedValue = await encodeQrImageForStorage(file, 115000);
+      const nextPayments: PaymentSettings = {
+        ...paymentDraft,
+        [field]: encodedValue,
+      };
+      setPaymentDraft(nextPayments);
+      await onSavePaymentSettings(nextPayments);
+      onNotify(`${label} manual QR saved and live on Checkout!`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : `Could not upload ${label} QR code image.`
+      );
+    } finally {
+      setUploadingQrField(null);
+    }
+  };
+
+  const handleResetQrField = async (
+    field: 'nayapayQrUrl' | 'usdtQrUrl',
+    label: string
+  ) => {
+    const nextPayments: PaymentSettings = {
+      ...paymentDraft,
+      [field]: '',
+    };
+    setPaymentDraft(nextPayments);
+    setSaving(true);
+    try {
+      await onSavePaymentSettings(nextPayments);
+      onNotify(`${label} QR reset to auto-generated.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadSlideImage = async (
+    slideIdx: number,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editingProduct) return;
+
+    setUploadingSlideIdx(slideIdx);
+    try {
+      const compressed = await compressProductImageForStorage(file, 75000);
+      setEditingProduct((prev) => {
+        if (!prev) return prev;
+        const nextThumbs = [
+          prev.thumbnails?.[0] || prev.previewImage || '',
+          prev.thumbnails?.[1] || '',
+          prev.thumbnails?.[2] || '',
+        ];
+        nextThumbs[slideIdx] = compressed;
+        return {
+          ...prev,
+          previewImage: slideIdx === 0 ? compressed : prev.previewImage,
+          thumbnails: nextThumbs,
+        };
+      });
+      onNotify(`Slide ${slideIdx + 1} image added! Click "Save to Cloud" to publish.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : `Could not upload Slide ${slideIdx + 1} image.`
+      );
+    } finally {
+      setUploadingSlideIdx(null);
+    }
+  };
+
+  const startCreateProduct = () => {
+    setIsCreatingNew(true);
+    setEditingProduct({
+      ...EMPTY_PRODUCT,
+      id: `prod-${Date.now()}`,
+      thumbnails: [PRESET_IMAGES[0].url, '', ''],
+      createdAt: new Date().toISOString(),
+    });
+  };
+
+  const startEditProduct = (product: Product) => {
+    setIsCreatingNew(false);
+    const resolvedUrl =
+      product.isFree
+        ? product.downloadUrl
+        : adminDeliverables[product.id] ?? product.downloadUrl ?? '';
+    const slide1 = product.previewImage || product.thumbnails?.[0] || '';
+    const slide2 = product.thumbnails?.[1] || '';
+    const slide3 = product.thumbnails?.[2] || '';
+    setEditingProduct({
+      ...product,
+      previewImage: slide1,
+      downloadUrl: resolvedUrl,
+      thumbnails: [
+        slide1,
+        slide2 && slide2 !== slide1 ? slide2 : '',
+        slide3 && slide3 !== slide1 && slide3 !== slide2 ? slide3 : '',
+      ],
+    });
+  };
+
+  const handleSaveProductForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+
+    const slide1 = (
+      editingProduct.thumbnails?.[0] ||
+      editingProduct.previewImage ||
+      PRESET_IMAGES[0].url
+    ).trim();
+    const cleanSlides = [
+      slide1,
+      (editingProduct.thumbnails?.[1] || '').trim(),
+      (editingProduct.thumbnails?.[2] || '').trim(),
+    ].filter(Boolean);
+
+    const normalized: Product = {
+      ...editingProduct,
+      previewImage: slide1,
+      pricePkr: editingProduct.isFree ? 0 : Number(editingProduct.pricePkr) || 0,
+      priceUsdt: editingProduct.isFree
+        ? 0
+        : Number(editingProduct.priceUsdt) || 0,
+      originalPricePkr: editingProduct.isFree
+        ? undefined
+        : editingProduct.originalPricePkr
+        ? Number(editingProduct.originalPricePkr)
+        : undefined,
+      discountBadge: editingProduct.isFree
+        ? 'FREE'
+        : editingProduct.discountBadge?.trim() || undefined,
+      thumbnails: cleanSlides.length > 0 ? cleanSlides : [slide1],
+    };
+
+    setSaving(true);
+    try {
+      await onSaveProduct(normalized, isCreatingNew);
+      setEditingProduct(null);
+      setIsCreatingNew(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteProd = async (id: string) => {
+    setSaving(true);
+    try {
+      await onDeleteProduct(id);
+      setConfirmDeleteProdId(null);
+    } catch {
+      // toast already handled in App
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    setSaving(true);
+    try {
+      await onClearAllProducts();
+      setConfirmClearAll(false);
+      setConfirmDeleteProdId(null);
+    } catch {
+      // toast already handled in App
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportJson = () => {
+    const productsWithUrls = products.map((p) => ({
+      ...p,
+      downloadUrl: p.isFree
+        ? p.downloadUrl
+        : adminDeliverables[p.id] ?? p.downloadUrl,
+    }));
+    const payload = buildBackupPayload(
+      storeSettings,
+      paymentSettings,
+      productsWithUrls,
+      orders
+    );
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asif-wingo-store-backup-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onNotify('Store backup exported as JSON.');
+  };
+
+  const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as StoreDataBackup;
+        if (
+          !parsed ||
+          !parsed.storeSettings ||
+          !parsed.paymentSettings ||
+          !Array.isArray(parsed.products)
+        ) {
+          onNotify('Invalid backup JSON file structure.');
+          return;
+        }
+        setSaving(true);
+        await onImportBackup(parsed);
+        setStoreDraft(parsed.storeSettings);
+        setPaymentDraft(parsed.paymentSettings);
+      } catch {
+        onNotify('Could not read JSON file. Please check the file format.');
+      } finally {
+        setSaving(false);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleResetDefaults = async () => {
+    setSaving(true);
+    try {
+      const defaultBackup: StoreDataBackup = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        storeSettings: DEFAULT_STORE_SETTINGS,
+        paymentSettings: DEFAULT_PAYMENT_SETTINGS,
+        products: DEFAULT_PRODUCTS,
+        orders: [],
+      };
+      await onImportBackup(defaultBackup);
+      setStoreDraft(DEFAULT_STORE_SETTINGS);
+      setPaymentDraft(DEFAULT_PAYMENT_SETTINGS);
+      setConfirmReset(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBackToCatalog}
+            className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 inline-flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Storefront</span>
+          </button>
+          <div>
+            <h1 className="font-display font-bold text-xl sm:text-2xl text-slate-900">
+              Admin & Live Cloud Editor
+            </h1>
+            <p className="text-xs text-slate-500">
+              All changes sync live to Firebase Firestore for every visitor.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLockAdmin}
+          className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span>Lock Admin Mode</span>
+        </button>
+      </div>
+
+      {/* First-time Cloud Initialization Banner */}
+      {!isCloudSeeded && (
+        <div className="mb-5 rounded-2xl bg-violet-50 border border-violet-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="font-display font-semibold text-sm text-violet-950">
+              Publish Starter Catalog to Live Cloud
+            </p>
+            <p className="text-xs text-violet-800 mt-0.5">
+              Your live Firestore database is empty right now. Click once to publish the 6 starter products, store settings, and payment details so all users see them live.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onSeedDefaultCatalog();
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="min-h-[44px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0"
+          >
+            <CloudUpload className="w-4 h-4" />
+            <span>{saving ? 'Publishing...' : 'Publish Starter Store Now'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Admin Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-5">
+        {(
+          [
+            {
+              id: 'orders',
+              label:
+                pendingOrdersCount > 0
+                  ? `Orders (${pendingOrdersCount} Pending)`
+                  : `Orders (${orders.length})`,
+            },
+            { id: 'products', label: `Products (${products.length})` },
+            { id: 'store', label: 'Store & Support' },
+            { id: 'payments', label: 'NayaPay / USDT' },
+            { id: 'backup', label: 'Backup & Reset' },
+          ] as { id: AdminTab; label: string }[]
+        ).map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(t.id);
+                setEditingProduct(null);
+              }}
+              className={`min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                active
+                  ? 'bg-violet-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: ORDERS */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          {orders.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              No customer orders submitted yet. Orders from Checkout will appear here live for TID verification.
+            </div>
+          ) : (
+            orders.map((order) => {
+              const isApproved = order.status === 'Verified / Approved';
+              return (
+                <div
+                  key={order.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
+                        <span className="font-bold text-slate-900">
+                          {order.id}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {new Date(order.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900 mt-1">
+                        {order.buyerName} —{' '}
+                        <span className="font-normal text-slate-600">
+                          {order.buyerContact}
+                        </span>
+                      </p>
+                      <p className="text-xs font-mono text-slate-600 mt-1">
+                        {order.paymentMethod} · Paid: {order.amountPaid} · TID:{' '}
+                        <strong className="text-slate-900">
+                          {order.transactionId}
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isApproved ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOrderStatus(order, 'Pending Verification')
+                          }
+                          className="min-h-[40px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Verified / Approved</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOrderStatus(order, 'Verified / Approved')
+                          }
+                          className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Verify & Approve Order</span>
+                        </button>
+                      )}
+
+                      {!isApproved && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 px-2">
+                          <Clock className="w-3.5 h-3.5" />
+                          Pending
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onDeleteOrder(order.id)}
+                        aria-label={`Delete order ${order.id}`}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2 text-xs text-slate-600">
+                    {order.items.map((item) => (
+                      <span
+                        key={item.productId}
+                        className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 font-mono"
+                      >
+                        {item.title} ({item.fileName}) × {item.quantity}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: PRODUCTS */}
+      {activeTab === 'products' && (
+        <div>
+          {editingProduct ? (
+            <form
+              onSubmit={handleSaveProductForm}
+              className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h2 className="font-display font-bold text-lg text-slate-900">
+                  {isCreatingNew ? 'Add New Product' : 'Edit Product'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Product Title
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.title}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        title: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. Wingo Analyzer Pro Edition"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Format
+                  </label>
+                  <select
+                    value={editingProduct.format}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        format: e.target.value as ProductFormat,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  >
+                    <option value="HTML">HTML</option>
+                    <option value="APK">APK</option>
+                    <option value="VIDEO">VIDEO</option>
+                    <option value="TOOL">TOOL</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Brand Prefix
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.brandPrefix}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        brandPrefix: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Exact File Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.fileName}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        fileName: e.target.value,
+                      })
+                    }
+                    placeholder="WINGO_ANALYZER_PRO.html"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Package Size
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.fileSize}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        fileSize: e.target.value,
+                      })
+                    }
+                    placeholder="461 KB"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Short Subtitle / Note
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.subtitle}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        subtitle: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Delivery Label
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.deliveryNote}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        deliveryNote: e.target.value,
+                      })
+                    }
+                    placeholder="Direct Verified"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Full Description
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingProduct.description}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      description: e.target.value,
+                    })
+                  }
+                  className="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                />
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-4">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingProduct.isFree}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        isFree: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-emerald-600 rounded"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    This is a FREE Download item
+                  </span>
+                </label>
+
+                {!editingProduct.isFree && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Price (PKR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={editingProduct.pricePkr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            pricePkr: Number(e.target.value),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Old Price (PKR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={editingProduct.originalPricePkr || ''}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            originalPricePkr: e.target.value
+                              ? Number(e.target.value)
+                              : undefined,
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Price (USDT)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        value={editingProduct.priceUsdt}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            priceUsdt: Number(e.target.value),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Badge (e.g. 20% OFF)
+                      </label>
+                      <input
+                        type="text"
+                        value={editingProduct.discountBadge || ''}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            discountBadge: e.target.value,
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Offer Tag
+                      </label>
+                      <input
+                        type="text"
+                        value={editingProduct.offerTag || ''}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            offerTag: e.target.value,
+                          })
+                        }
+                        placeholder="Launch Offer"
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Optional Note Box
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.noteBox || ''}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        noteBox: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Reseller / Bonus Info Banner
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.bonusNote || ''}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        bonusNote: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Protected Download URL (hidden from buyers until order is approved)
+                </label>
+                <input
+                  type="text"
+                  value={editingProduct.downloadUrl}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      downloadUrl: e.target.value,
+                    })
+                  }
+                  placeholder="https://drive.google.com/... or MediaFire direct link"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                />
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-800 block">
+                      Product Slide Images (Upload from gallery or paste URL)
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Slide 1 is the main catalog cover. Add optional Slide 2 &amp; Slide 3 for the product gallery slider.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_IMAGES.map((preset) => (
+                      <button
+                        key={preset.url}
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            previewImage: preset.url,
+                            thumbnails: [
+                              preset.url,
+                              editingProduct.thumbnails?.[1] || '',
+                              editingProduct.thumbnails?.[2] || '',
+                            ],
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-violet-50 text-[11px] font-medium text-slate-700 hover:text-violet-700"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {[0, 1, 2].map((slideIdx) => {
+                    const slideVal =
+                      slideIdx === 0
+                        ? editingProduct.thumbnails?.[0] ??
+                          editingProduct.previewImage
+                        : editingProduct.thumbnails?.[slideIdx] || '';
+                    const isUploadedData = slideVal.startsWith('data:image/');
+
+                    return (
+                      <div
+                        key={slideIdx}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
+                      >
+                        <div className="w-24 h-18 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0">
+                          <ResilientImage
+                            src={slideVal}
+                            alt={`Slide ${slideIdx + 1}`}
+                            format={editingProduct.format}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+
+                        <div className="flex-1 w-full space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-800">
+                              {slideIdx === 0
+                                ? 'Slide 1 (Main Cover Image)'
+                                : `Slide ${slideIdx + 1} (Optional)`}
+                            </span>
+
+                            <div className="flex items-center gap-1.5">
+                              <label className="min-h-[32px] px-3 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                                <ImageUp className="w-3.5 h-3.5" />
+                                <span>
+                                  {uploadingSlideIdx === slideIdx
+                                    ? 'Uploading...'
+                                    : 'Upload Image'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={uploadingSlideIdx !== null}
+                                  onChange={(e) =>
+                                    handleUploadSlideImage(slideIdx, e)
+                                  }
+                                  className="hidden"
+                                />
+                              </label>
+
+                              {slideVal && slideIdx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextThumbs = [
+                                      editingProduct.thumbnails?.[0] ||
+                                        editingProduct.previewImage ||
+                                        '',
+                                      editingProduct.thumbnails?.[1] || '',
+                                      editingProduct.thumbnails?.[2] || '',
+                                    ];
+                                    nextThumbs[slideIdx] = '';
+                                    setEditingProduct({
+                                      ...editingProduct,
+                                      thumbnails: nextThumbs,
+                                    });
+                                  }}
+                                  aria-label={`Remove Slide ${slideIdx + 1}`}
+                                  className="min-h-[32px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isUploadedData ? (
+                            <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2">
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                Gallery image ready — click &ldquo;Save to Cloud&rdquo; below.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextThumbs = [
+                                    editingProduct.thumbnails?.[0] ||
+                                      editingProduct.previewImage ||
+                                      '',
+                                    editingProduct.thumbnails?.[1] || '',
+                                    editingProduct.thumbnails?.[2] || '',
+                                  ];
+                                  nextThumbs[slideIdx] = '';
+                                  setEditingProduct({
+                                    ...editingProduct,
+                                    previewImage:
+                                      slideIdx === 0
+                                        ? ''
+                                        : editingProduct.previewImage,
+                                    thumbnails: nextThumbs,
+                                  });
+                                }}
+                                className="text-[11px] font-semibold text-slate-600 hover:text-red-600"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          ) : (
+                            <input
+                              type="text"
+                              value={slideVal}
+                              onChange={(e) => {
+                                const nextUrl = e.target.value;
+                                const nextThumbs = [
+                                  editingProduct.thumbnails?.[0] ||
+                                    editingProduct.previewImage ||
+                                    '',
+                                  editingProduct.thumbnails?.[1] || '',
+                                  editingProduct.thumbnails?.[2] || '',
+                                ];
+                                nextThumbs[slideIdx] = nextUrl;
+                                setEditingProduct({
+                                  ...editingProduct,
+                                  previewImage:
+                                    slideIdx === 0
+                                      ? nextUrl
+                                      : editingProduct.previewImage,
+                                  thumbnails: nextThumbs,
+                                });
+                              }}
+                              placeholder={
+                                slideIdx === 0
+                                  ? 'https://... (Google Drive, ImgBB, or upload above)'
+                                  : 'Optional slide image URL or upload above'
+                              }
+                              className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="min-h-[46px] px-5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[46px] px-6 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{saving ? 'Saving...' : 'Save to Cloud'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                {products.length > 0 ? (
+                  confirmClearAll ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleClearAll}
+                        className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>
+                          {saving ? 'Clearing...' : 'Confirm Delete All'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => setConfirmClearAll(false)}
+                        className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAll(true)}
+                      className="min-h-[44px] px-4 rounded-xl border border-red-200 bg-white text-red-600 hover:bg-red-50 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Clear All Products</span>
+                    </button>
+                  )
+                ) : (
+                  <div />
+                )}
+
+                <button
+                  type="button"
+                  onClick={startCreateProduct}
+                  className="min-h-[44px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add New Product</span>
+                </button>
+              </div>
+
+              {products.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                  <p className="font-display font-semibold text-slate-800">
+                    No products in your store right now
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    All starter items are removed and will not return. Click &ldquo;Add New Product&rdquo; above to add your own APK, Video, or PDF tools.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {products.map((p) => (
+                    <div
+                      key={p.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 flex gap-3.5 items-center"
+                    >
+                      <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                        <ResilientImage
+                          src={p.previewImage}
+                          alt={p.title}
+                          format={p.format}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[11px] font-mono text-slate-500">
+                          {p.format} · {p.fileSize} ·{' '}
+                          {p.isFree
+                            ? 'FREE'
+                            : `Rs ${p.pricePkr} / $${p.priceUsdt}`}
+                        </p>
+                        <h3 className="font-display font-semibold text-sm text-slate-900 truncate">
+                          {p.title}
+                        </h3>
+                        <p className="text-xs font-mono text-slate-500 truncate">
+                          {p.fileName}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(p)}
+                          aria-label={`Edit ${p.title}`}
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+
+                        {confirmDeleteProdId === p.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleDeleteProd(p.id)}
+                              className="min-h-[40px] px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold"
+                            >
+                              {saving ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setConfirmDeleteProdId(null)}
+                              className="min-h-[40px] px-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-medium hover:bg-slate-50"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteProdId(p.id)}
+                            aria-label={`Delete ${p.title}`}
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: STORE & SUPPORT */}
+      {activeTab === 'store' && (
+        <form
+          onSubmit={handleSaveStoreForm}
+          className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4 max-w-3xl"
+        >
+          <h2 className="font-display font-bold text-base text-slate-900">
+            Store Branding, Live Offer & Support Details
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Store Name
+              </label>
+              <input
+                type="text"
+                value={storeDraft.storeName}
+                onChange={(e) =>
+                  setStoreDraft({ ...storeDraft, storeName: e.target.value })
+                }
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Local UI Passcode
+              </label>
+              <input
+                type="text"
+                value={storeDraft.adminPasscode}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    adminPasscode: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Store Avatar / Logo Image URL
+            </label>
+            <input
+              type="text"
+              value={storeDraft.avatarUrl}
+              onChange={(e) =>
+                setStoreDraft({ ...storeDraft, avatarUrl: e.target.value })
+              }
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+            />
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <label className="inline-flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={storeDraft.liveOfferEnabled}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    liveOfferEnabled: e.target.checked,
+                  })
+                }
+                className="w-4 h-4 accent-violet-700 rounded"
+              />
+              <span className="text-sm font-semibold text-slate-800">
+                Show Live Offers Announcement Bar
+              </span>
+            </label>
+
+            <input
+              type="text"
+              value={storeDraft.liveOfferText}
+              onChange={(e) =>
+                setStoreDraft({ ...storeDraft, liveOfferText: e.target.value })
+              }
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Support Phone
+              </label>
+              <input
+                type="text"
+                value={storeDraft.supportPhone}
+                onChange={(e) =>
+                  setStoreDraft({ ...storeDraft, supportPhone: e.target.value })
+                }
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Telegram Contact
+              </label>
+              <input
+                type="text"
+                value={storeDraft.supportTelegram}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    supportTelegram: e.target.value,
+                  })
+                }
+                placeholder="@username or https://t.me/..."
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Telegram Support
+              </label>
+              <input
+                type="text"
+                value={storeDraft.supportTelegramSupport}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    supportTelegramSupport: e.target.value,
+                  })
+                }
+                placeholder="@support_handle or https://t.me/..."
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[46px] px-6 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Saving...' : 'Save to Cloud'}</span>
+          </button>
+        </form>
+      )}
+
+      {/* TAB 4: PAYMENTS */}
+      {activeTab === 'payments' && (
+        <form
+          onSubmit={handleSavePaymentForm}
+          className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5 max-w-3xl"
+        >
+          <h2 className="font-display font-bold text-base text-slate-900">
+            Update Payment Receiving Accounts & QR Codes
+          </h2>
+          <p className="text-xs text-slate-500 -mt-3">
+            A scannable QR code is auto-generated from your account number/address, or you can paste your own Raast / Merchant / Binance QR image URL.
+          </p>
+
+          {/* NayaPay */}
+          <div className="pb-5 border-b border-slate-100 flex flex-col sm:flex-row gap-4 items-start">
+            <div className="flex-1 w-full space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    NayaPay Account Title
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.nayapayTitle}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        nayapayTitle: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    NayaPay Number / ID
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.nayapayNumber}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        nayapayNumber: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    NayaPay QR Code (Upload from gallery or paste URL)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="min-h-[34px] px-3 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                      <ImageUp className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingQrField === 'nayapayQrUrl'
+                          ? 'Uploading QR...'
+                          : 'Upload QR Image'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingQrField !== null}
+                        onChange={(e) =>
+                          handleUploadQrImage('nayapayQrUrl', 'NayaPay', e)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                    {paymentDraft.nayapayQrUrl && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          handleResetQrField('nayapayQrUrl', 'NayaPay')
+                        }
+                        aria-label="Reset NayaPay QR to auto"
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {(paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                  paymentDraft.nayapayQrUrl?.startsWith('qr:')) && (
+                  <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Manual NayaPay QR image saved — this exact QR appears on Checkout.
+                  </p>
+                )}
+                <input
+                  type="text"
+                  value={
+                    paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.nayapayQrUrl?.startsWith('qr:')
+                      ? ''
+                      : paymentDraft.nayapayQrUrl || ''
+                  }
+                  onChange={(e) =>
+                    setPaymentDraft({
+                      ...paymentDraft,
+                      nayapayQrUrl: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.nayapayQrUrl?.startsWith('qr:')
+                      ? 'Uploaded manual QR active (or paste image URL to replace)'
+                      : 'Or paste https://... QR image URL (optional)'
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                />
+              </div>
+            </div>
+            <PaymentQrBox
+              customQrUrl={paymentDraft.nayapayQrUrl}
+              qrValue={paymentDraft.nayapayNumber}
+              label="NayaPay"
+              compact
+            />
+          </div>
+
+          {/* USDT */}
+          <div className="flex flex-col sm:flex-row gap-4 items-start">
+            <div className="flex-1 w-full space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    USDT Wallet Address
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.usdtAddress}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        usdtAddress: e.target.value,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    USDT Network
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.usdtNetwork}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        usdtNetwork: e.target.value,
+                      })
+                    }
+                    placeholder="TRC20 / BEP20"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    USDT QR Code (Upload from gallery or paste URL)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="min-h-[34px] px-3 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                      <ImageUp className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingQrField === 'usdtQrUrl'
+                          ? 'Uploading QR...'
+                          : 'Upload QR Image'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingQrField !== null}
+                        onChange={(e) =>
+                          handleUploadQrImage('usdtQrUrl', 'USDT', e)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                    {paymentDraft.usdtQrUrl && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleResetQrField('usdtQrUrl', 'USDT')}
+                        aria-label="Reset USDT QR to auto"
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {(paymentDraft.usdtQrUrl?.startsWith('data:image/') ||
+                  paymentDraft.usdtQrUrl?.startsWith('qr:')) && (
+                  <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Manual USDT QR image saved — this exact QR appears on Checkout.
+                  </p>
+                )}
+                <input
+                  type="text"
+                  value={
+                    paymentDraft.usdtQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.usdtQrUrl?.startsWith('qr:')
+                      ? ''
+                      : paymentDraft.usdtQrUrl || ''
+                  }
+                  onChange={(e) =>
+                    setPaymentDraft({
+                      ...paymentDraft,
+                      usdtQrUrl: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    paymentDraft.usdtQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.usdtQrUrl?.startsWith('qr:')
+                      ? 'Uploaded manual QR active (or paste image URL to replace)'
+                      : 'Or paste https://... QR image URL (optional)'
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                />
+              </div>
+            </div>
+            <PaymentQrBox
+              customQrUrl={paymentDraft.usdtQrUrl}
+              qrValue={paymentDraft.usdtAddress}
+              label="USDT"
+              compact
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[46px] px-6 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Saving...' : 'Save Payment Accounts'}</span>
+          </button>
+        </form>
+      )}
+
+      {/* TAB 5: BACKUP & RESET */}
+      {activeTab === 'backup' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5 max-w-2xl">
+          <div>
+            <h2 className="font-display font-bold text-base text-slate-900">
+              JSON Store Backup & Restore
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Export your complete store settings, payment accounts, products, and orders as a portable JSON file, or restore a backup directly to Cloud Firestore.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="min-h-[46px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold inline-flex items-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export Store JSON</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={saving}
+              className="min-h-[46px] px-5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-sm font-semibold inline-flex items-center gap-2"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import Store JSON to Cloud</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+          </div>
+
+          <div className="pt-4 border-t border-slate-200">
+            <p className="text-xs text-slate-500 mb-3">
+              Reset store settings, payment accounts, and starter catalog back to defaults in Cloud Firestore.
+            </p>
+            {confirmReset ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleResetDefaults}
+                  className="min-h-[42px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                >
+                  Yes, Reset Cloud Store
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="min-h-[42px] px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="min-h-[42px] px-4 rounded-xl border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset to Default Store</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

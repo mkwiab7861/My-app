@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront branding, live offer banner, and support contact settings.",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "liveOfferEnabled": { "type": "boolean" },
+        "liveOfferText": { "type": "string", "maxLength": 300 },
+        "supportPhone": { "type": "string", "maxLength": 40 },
+        "supportTelegram": { "type": "string", "maxLength": 60 },
+        "supportTelegramSupport": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeName", "liveOfferEnabled", "liveOfferText", "updatedAt"]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Checkout receiving account details for NayaPay and USDT.",
+      "type": "object",
+      "properties": {
+        "nayapayTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "nayapayNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nayapayQrUrl": { "type": "string", "maxLength": 120000 },
+        "usdtAddress": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "usdtNetwork": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "usdtQrUrl": { "type": "string", "maxLength": 120000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "nayapayTitle",
+        "nayapayNumber",
+        "usdtAddress",
+        "usdtNetwork",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Public catalog listing for free and paid digital items (paid download URLs are isolated in product_deliverables).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandPrefix": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "format": { "type": "string", "enum": ["HTML", "APK", "VIDEO", "TOOL"] },
+        "fileSize": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isFree": { "type": "boolean" },
+        "pricePkr": { "type": "number" },
+        "originalPricePkr": { "type": "number" },
+        "priceUsdt": { "type": "number" },
+        "discountBadge": { "type": "string", "maxLength": 40 },
+        "offerTag": { "type": "string", "maxLength": 60 },
+        "deliveryNote": { "type": "string", "maxLength": 60 },
+        "noteBox": { "type": "string", "maxLength": 500 },
+        "bonusNote": { "type": "string", "maxLength": 500 },
+        "previewImage": { "type": "string", "maxLength": 80000 },
+        "thumbnails": { "type": "array" },
+        "freeDownloadUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "brandPrefix",
+        "format",
+        "fileSize",
+        "fileName",
+        "title",
+        "subtitle",
+        "isFree",
+        "pricePkr",
+        "priceUsdt",
+        "deliveryNote",
+        "previewImage",
+        "thumbnails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductDeliverable": {
+      "title": "ProductDeliverable",
+      "description": "Protected download link for paid products, readable only by admins and granted upon order verification.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "downloadUrl", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer payment submission and verification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "buyerContact": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "paymentMethod": { "type": "string", "enum": ["NayaPay", "USDT", "JazzCash", "Easypaisa"] },
+        "amountPaid": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "totalPkr": { "type": "number" },
+        "totalUsdt": { "type": "number" },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["Pending Verification", "Verified / Approved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "buyerName",
+        "buyerContact",
+        "paymentMethod",
+        "amountPaid",
+        "transactionId",
+        "totalPkr",
+        "totalUsdt",
+        "items",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated buyer profile with private contact details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "contact": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "authProvider": { "type": "string", "enum": ["google"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "contact", "email", "authProvider", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/store/settings": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public storefront configuration document."
+    },
+    "/store/payments": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Checkout receiving payment account details."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public product catalog documents."
+    },
+    "/product_deliverables/{productId}": {
+      "schema": { "$ref": "#/entities/ProductDeliverable" },
+      "description": "Protected download URLs for paid products."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders awaiting or cleared by admin verification."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated buyer profiles."
+    }
+  }
+}

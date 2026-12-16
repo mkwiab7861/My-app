@@ -1,0 +1,964 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import {
+  CheckCircle2,
+  Flame,
+  Search,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
+import { AdminPanel } from './components/AdminPanel';
+import { AuthModal, PasscodeModal } from './components/AuthAndPasscodeModals';
+import { CartDrawer } from './components/CartDrawer';
+import { CheckoutView } from './components/CheckoutView';
+import { OrdersView, ProfileView } from './components/OrdersAndProfileViews';
+import { ProductCard } from './components/ProductCard';
+import { ProductDetailView } from './components/ProductDetailView';
+import { TopBarAndDrawer } from './components/TopBarAndDrawer';
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PRODUCTS,
+  DEFAULT_STORE_SETTINGS,
+} from './data/defaultStore';
+import { ADMIN_EMAIL, auth } from './firebase';
+import {
+  clearAllProductsFromFirestore,
+  createOrderInFirestore,
+  deleteOrderFromFirestore,
+  deleteProductFromFirestore,
+  fetchAdminDeliverables,
+  savePaymentSettingsToFirestore,
+  saveProductToFirestore,
+  saveStoreSettingsToFirestore,
+  seedDefaultStoreToFirestore,
+  subscribeOrders,
+  subscribePublicStore,
+  syncOrCreateUserProfile,
+  updateOrderStatusInFirestore,
+  updateUserProfileInFirestore,
+} from './services/firestoreStore';
+import {
+  AppView,
+  CartItem,
+  CategoryFilter,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
+  PaymentSettings,
+  Product,
+  StoreDataBackup,
+  StoreSettings,
+  UserProfile,
+} from './types/store';
+import {
+  loadAdminUnlocked,
+  loadCart,
+  saveAdminUnlocked,
+  saveCart,
+  triggerFileDownload,
+} from './utils/storage';
+
+const CATEGORY_FILTERS: CategoryFilter[] = [
+  'All Files',
+  'APK Predictor',
+  'Trick Video',
+  'PDF Learning',
+];
+
+export default function App() {
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(
+    DEFAULT_STORE_SETTINGS
+  );
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(
+    DEFAULT_PAYMENT_SETTINGS
+  );
+  const [cloudProducts, setCloudProducts] = useState<Product[] | null>(null);
+  const [settingsStatus, setSettingsStatus] = useState<
+    'loading' | 'exists' | 'missing'
+  >('loading');
+  const [paymentsStatus, setPaymentsStatus] = useState<
+    'loading' | 'exists' | 'missing'
+  >('loading');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [adminDeliverables, setAdminDeliverables] = useState<
+    Record<string, string>
+  >({});
+
+  const storeHydrated =
+    cloudProducts !== null &&
+    settingsStatus !== 'loading' &&
+    paymentsStatus !== 'loading';
+
+  const isCloudSeeded =
+    settingsStatus === 'exists' ||
+    paymentsStatus === 'exists' ||
+    (cloudProducts !== null && cloudProducts.length > 0);
+
+  const products: Product[] = useMemo(() => {
+    if (!storeHydrated) return [];
+    return isCloudSeeded ? cloudProducts ?? [] : DEFAULT_PRODUCTS;
+  }, [storeHydrated, isCloudSeeded, cloudProducts]);
+
+  const [cart, setCart] = useState<CartItem[]>(() => loadCart());
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() =>
+    loadAdminUnlocked()
+  );
+
+  const [currentView, setCurrentView] = useState<AppView>('catalog');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    null
+  );
+  const [checkoutMode, setCheckoutMode] = useState<'cart' | 'buyNow'>('cart');
+  const [buyNowProduct, setBuyNowProduct] = useState<Product | null>(null);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  const [activeCategory, setActiveCategory] =
+    useState<CategoryFilter>('All Files');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<Error | null>(null);
+
+  if (syncError) {
+    throw syncError;
+  }
+
+  const isAdminAccount = Boolean(
+    firebaseEmail &&
+      firebaseEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+  };
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = setTimeout(() => setToastMessage(null), 2600);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
+
+  useEffect(() => saveCart(cart), [cart]);
+  useEffect(() => saveAdminUnlocked(adminUnlocked), [adminUnlocked]);
+
+  const isTransientNetworkError = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    const lower = raw.toLowerCase();
+    return (
+      lower.includes('unavailable') ||
+      lower.includes('client is offline') ||
+      lower.includes('failed to get document') ||
+      lower.includes('network')
+    );
+  };
+
+  // 1. Auth readiness gate
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setUser(null);
+        setFirebaseEmail(null);
+        setAdminUnlocked(false);
+        setAdminDeliverables({});
+        setOrders([]);
+        setAuthReady(true);
+        return;
+      }
+
+      setFirebaseEmail(fbUser.email);
+      try {
+        const profile = await syncOrCreateUserProfile(fbUser);
+        setUser(profile);
+      } catch (err) {
+        if (isTransientNetworkError(err)) {
+          setUser({
+            id: fbUser.uid,
+            name: fbUser.displayName || 'Customer',
+            contact: fbUser.email || '',
+            email: fbUser.email || '',
+            authProvider: 'google',
+            signedInAt: new Date().toISOString(),
+          });
+          showToast('Connection unstable — using offline profile.');
+        } else {
+          setSyncError(err as Error);
+        }
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // 2. Public storefront live subscription (products, settings, payments)
+  useEffect(() => {
+    const unsub = subscribePublicStore(
+      (nextSettings, exists) => {
+        setStoreSettings((prev) => ({
+          ...nextSettings,
+          adminPasscode: prev.adminPasscode,
+        }));
+        setSettingsStatus(exists ? 'exists' : 'missing');
+      },
+      (nextPayments, exists) => {
+        setPaymentSettings(nextPayments);
+        setPaymentsStatus(exists ? 'exists' : 'missing');
+      },
+      (nextCloudProducts) => {
+        setCloudProducts(nextCloudProducts);
+      },
+      (err) => {
+        if (isTransientNetworkError(err)) {
+          showToast('Connection interrupted — reconnecting...');
+        } else {
+          setSyncError(err);
+        }
+      }
+    );
+    return unsub;
+  }, []);
+
+  // 3. Authenticated orders live subscription + admin deliverables fetch
+  const uid = user?.id;
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    const unsub = subscribeOrders(
+      uid,
+      isAdminAccount,
+      (cloudOrders) => setOrders(cloudOrders),
+      (err) => {
+        if (isTransientNetworkError(err)) {
+          showToast('Connection interrupted — reconnecting...');
+        } else {
+          setSyncError(err);
+        }
+      }
+    );
+
+    if (isAdminAccount) {
+      fetchAdminDeliverables()
+        .then((map) => setAdminDeliverables(map))
+        .catch((err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Could not load deliverables while offline.');
+          } else {
+            setSyncError(err as Error);
+          }
+        });
+    }
+
+    return unsub;
+  }, [authReady, uid, isAdminAccount]);
+
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.id === selectedProductId) || null,
+    [products, selectedProductId]
+  );
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((product) => {
+      const matchesCategory =
+        activeCategory === 'All Files' ||
+        (activeCategory === 'APK Predictor' && product.format === 'APK') ||
+        (activeCategory === 'Trick Video' && product.format === 'VIDEO') ||
+        (activeCategory === 'PDF Learning' && product.format === 'TOOL');
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        product.title.toLowerCase().includes(q) ||
+        product.subtitle.toLowerCase().includes(q) ||
+        product.fileName.toLowerCase().includes(q) ||
+        product.format.toLowerCase().includes(q);
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [products, activeCategory, searchQuery]);
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const userOrders = useMemo(() => {
+    if (!user) return [];
+    if (isAdminAccount) {
+      return orders.filter((o) => o.userId === user.id);
+    }
+    return orders;
+  }, [orders, user, isAdminAccount]);
+
+  const checkoutItems: OrderItem[] = useMemo(() => {
+    if (checkoutMode === 'buyNow' && buyNowProduct) {
+      return [
+        {
+          productId: buyNowProduct.id,
+          title: buyNowProduct.title,
+          fileName: buyNowProduct.fileName,
+          format: buyNowProduct.format,
+          fileSize: buyNowProduct.fileSize,
+          pricePkr: buyNowProduct.pricePkr,
+          priceUsdt: buyNowProduct.priceUsdt,
+          quantity: 1,
+          downloadUrl: '',
+        },
+      ];
+    }
+    return cart
+      .map((ci) => {
+        const p = products.find((prod) => prod.id === ci.productId);
+        if (!p) return null;
+        return {
+          productId: p.id,
+          title: p.title,
+          fileName: p.fileName,
+          format: p.format,
+          fileSize: p.fileSize,
+          pricePkr: p.pricePkr,
+          priceUsdt: p.priceUsdt,
+          quantity: ci.quantity,
+          downloadUrl: '',
+        };
+      })
+      .filter((item): item is OrderItem => Boolean(item));
+  }, [checkoutMode, buyNowProduct, cart, products]);
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied`);
+    } catch {
+      showToast(`Copy: ${text}`);
+    }
+  };
+
+  const handleViewProduct = (product: Product) => {
+    setSelectedProductId(product.id);
+    setCurrentView('detail');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDownloadFree = (product: Product) => {
+    triggerFileDownload(product.fileName, product.downloadUrl, product.title);
+    showToast(`Downloading ${product.fileName}`);
+  };
+
+  const handleAddToCart = (product: Product) => {
+    setCart((prev) => {
+      const existing = prev.find((item) => item.productId === product.id);
+      if (existing) {
+        return prev.map((item) =>
+          item.productId === product.id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+      return [...prev, { productId: product.id, quantity: 1 }];
+    });
+    showToast(`${product.title} added to cart`);
+  };
+
+  const handleUpdateCartQty = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.productId === productId
+            ? { ...item, quantity: item.quantity + delta }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (productId: string) => {
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+  };
+
+  const handleBuyNow = (product: Product) => {
+    setBuyNowProduct(product);
+    setCheckoutMode('buyNow');
+    setCurrentView('checkout');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCartCheckout = () => {
+    setCartOpen(false);
+    setCheckoutMode('cart');
+    setCurrentView('checkout');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitOrder = async (payload: {
+    buyerName: string;
+    buyerContact: string;
+    paymentMethod: PaymentMethod;
+    amountPaid: string;
+    transactionId: string;
+    totalPkr: number;
+    totalUsdt: number;
+    items: OrderItem[];
+  }) => {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    setSubmittingOrder(true);
+    try {
+      const orderId = await createOrderInFirestore(user.id, payload);
+      if (checkoutMode === 'cart') {
+        setCart([]);
+      }
+      setBuyNowProduct(null);
+      setCurrentView('orders');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(`Order ${orderId} submitted for verification`);
+    } catch (err) {
+      if (isTransientNetworkError(err)) {
+        showToast(
+          'Connection unavailable. Check your internet and try submitting again.'
+        );
+      } else {
+        setSyncError(err as Error);
+      }
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
+  const extractActionError = (err: unknown): string => {
+    if (err instanceof Error) {
+      try {
+        const parsed = JSON.parse(err.message) as { error?: string };
+        if (parsed?.error) return parsed.error;
+      } catch {
+        // non-JSON message
+      }
+      return err.message;
+    }
+    return 'Action failed. Please check owner sign-in and try again.';
+  };
+
+  const handleSaveStoreSettings = async (next: StoreSettings) => {
+    try {
+      await saveStoreSettingsToFirestore(next);
+      setStoreSettings(next);
+      showToast('Store & support settings saved to cloud.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSavePaymentSettings = async (next: PaymentSettings) => {
+    try {
+      await savePaymentSettingsToFirestore(next);
+      setPaymentSettings(next);
+      showToast('Payment accounts updated in cloud.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSaveProduct = async (product: Product, isNew: boolean) => {
+    try {
+      if (!isCloudSeeded) {
+        const nextList = isNew
+          ? [...DEFAULT_PRODUCTS, product]
+          : DEFAULT_PRODUCTS.map((p) => (p.id === product.id ? product : p));
+        await seedDefaultStoreToFirestore(
+          storeSettings,
+          paymentSettings,
+          nextList,
+          true
+        );
+      } else {
+        await saveProductToFirestore(product, isNew);
+      }
+      setAdminDeliverables((prev) => ({
+        ...prev,
+        [product.id]: product.downloadUrl,
+      }));
+      showToast(isNew ? 'Product added to live catalog.' : 'Product updated.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    try {
+      if (!isCloudSeeded) {
+        const remaining = DEFAULT_PRODUCTS.filter((p) => p.id !== productId);
+        await seedDefaultStoreToFirestore(
+          storeSettings,
+          paymentSettings,
+          remaining,
+          true
+        );
+      } else {
+        await deleteProductFromFirestore(productId);
+      }
+      setCart((prev) => prev.filter((item) => item.productId !== productId));
+      if (selectedProductId === productId) setSelectedProductId(null);
+      if (buyNowProduct?.id === productId) setBuyNowProduct(null);
+      showToast('Product deleted permanently.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleClearAllProducts = async () => {
+    try {
+      await clearAllProductsFromFirestore(storeSettings, paymentSettings);
+      setCart([]);
+      setSelectedProductId(null);
+      setBuyNowProduct(null);
+      showToast('All products cleared from live store.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleUpdateOrderStatus = async (
+    order: Order,
+    nextStatus: OrderStatus
+  ) => {
+    try {
+      await updateOrderStatusInFirestore(order, nextStatus, adminDeliverables);
+      showToast(
+        nextStatus === 'Verified / Approved'
+          ? `Order ${order.id} approved — download unlocked`
+          : `Order ${order.id} marked pending`
+      );
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    try {
+      await deleteOrderFromFirestore(orderId);
+      showToast(`Order ${orderId} removed`);
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSeedDefaultCatalog = async () => {
+    try {
+      await seedDefaultStoreToFirestore(
+        storeSettings,
+        paymentSettings,
+        DEFAULT_PRODUCTS,
+        true
+      );
+      const deliv = await fetchAdminDeliverables();
+      setAdminDeliverables(deliv);
+      showToast('Starter catalog published to live cloud!');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleImportBackup = async (backup: StoreDataBackup) => {
+    try {
+      await seedDefaultStoreToFirestore(
+        backup.storeSettings,
+        backup.paymentSettings,
+        backup.products,
+        true
+      );
+      const deliv = await fetchAdminDeliverables();
+      setAdminDeliverables(deliv);
+      showToast('Backup restored to live cloud.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setAdminUnlocked(false);
+    if (currentView === 'admin') setCurrentView('catalog');
+    showToast('Signed out');
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F6F7FB] text-slate-900">
+      <TopBarAndDrawer
+        storeSettings={storeSettings}
+        cartCount={cartCount}
+        ordersCount={userOrders.length}
+        currentView={currentView}
+        user={user}
+        adminUnlocked={adminUnlocked && isAdminAccount}
+        drawerOpen={drawerOpen}
+        onSetDrawerOpen={setDrawerOpen}
+        onNavigate={(view) => {
+          setCurrentView(view);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onRequestAdmin={() => setPasscodeModalOpen(true)}
+        onLockAdmin={() => {
+          setAdminUnlocked(false);
+          if (currentView === 'admin') {
+            setCurrentView('catalog');
+          }
+          showToast('Admin Mode locked');
+        }}
+      />
+
+      <main className="flex-1">
+        {/* CATALOG VIEW */}
+        {currentView === 'catalog' && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
+            {storeSettings.liveOfferEnabled &&
+              storeSettings.liveOfferText.trim() && (
+                <div className="rounded-2xl bg-gradient-to-r from-violet-700 to-violet-600 text-white px-4 py-3 shadow-xs flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                    <Flame className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[11px] font-semibold tracking-wide text-violet-100 block">
+                      Live Offers
+                    </span>
+                    <p className="text-xs sm:text-sm font-medium text-white leading-snug">
+                      {storeSettings.liveOfferText ===
+                      'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now'
+                        ? 'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog'
+                        : storeSettings.liveOfferText}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+            {/* Filter & Search Toolbar */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5 px-0.5"
+                role="tablist"
+                aria-label="Filter files by category"
+              >
+                {CATEGORY_FILTERS.map((cat) => {
+                  const isActive = activeCategory === cat;
+                  const boardStyle =
+                    cat === 'APK Predictor'
+                      ? `bg-gradient-to-b from-emerald-600 to-emerald-700 text-white border-b-[3px] border-emerald-900 shadow-sm shadow-emerald-700/20 hover:from-emerald-500 hover:to-emerald-700 ${
+                          isActive
+                            ? 'ring-2 ring-offset-2 ring-emerald-600'
+                            : 'opacity-90 hover:opacity-100'
+                        }`
+                      : cat === 'Trick Video'
+                      ? `bg-gradient-to-b from-violet-600 to-violet-700 text-white border-b-[3px] border-violet-900 shadow-sm shadow-violet-700/20 hover:from-violet-500 hover:to-violet-700 ${
+                          isActive
+                            ? 'ring-2 ring-offset-2 ring-violet-600'
+                            : 'opacity-90 hover:opacity-100'
+                        }`
+                      : cat === 'PDF Learning'
+                      ? `bg-gradient-to-b from-red-600 to-red-700 text-white border-b-[3px] border-red-900 shadow-sm shadow-red-700/20 hover:from-red-500 hover:to-red-700 ${
+                          isActive
+                            ? 'ring-2 ring-offset-2 ring-red-600'
+                            : 'opacity-90 hover:opacity-100'
+                        }`
+                      : isActive
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50';
+
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setActiveCategory(cat)}
+                      className={`min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 active:translate-y-[1px] transition-all ${boardStyle}`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full md:w-72 shrink-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search APK, HTML, tools..."
+                  aria-label="Search digital files"
+                  className="w-full min-h-[42px] pl-10 pr-9 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-[#2b100f]">
+              <h1 className="font-display font-bold text-sm sm:text-base leading-snug">
+                <span className="text-red-600 font-extrabold">LIVE OFFER</span>{' '}
+                <span>COLOUR PREDICTION MOD</span>{' '}
+                <span className="text-red-600 font-extrabold">(20% OFF)</span>{' '}
+                <span className="mx-1 opacity-40" aria-hidden="true">·</span>{' '}
+                <span>SURSHORT HACK</span>{' '}
+                <span className="text-red-600 font-extrabold">(20% OFF)</span>
+              </h1>
+              <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
+                {filteredProducts.length}{' '}
+                {filteredProducts.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+
+            {!storeHydrated ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 animate-pulse"
+                  >
+                    <div className="h-44 rounded-xl bg-slate-100" />
+                    <div className="h-4 w-2/3 rounded bg-slate-100" />
+                    <div className="h-3 w-1/2 rounded bg-slate-100" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                  <ShoppingBag className="w-6 h-6" />
+                </div>
+                <p className="font-display font-semibold text-slate-800">
+                  {products.length === 0
+                    ? 'No products in store yet'
+                    : 'No matching products found'}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {products.length === 0
+                    ? 'The store owner has not published any products right now.'
+                    : 'Try clearing your search or switching back to All Files.'}
+                </p>
+                {products.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('All Files');
+                      setSearchQuery('');
+                    }}
+                    className="mt-4 min-h-[42px] px-4 rounded-xl bg-violet-700 text-white text-xs font-semibold"
+                  >
+                    Show All Files
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {filteredProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onViewProduct={handleViewProduct}
+                    onDownloadFree={handleDownloadFree}
+                    onAddToCart={handleAddToCart}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* PRODUCT DETAIL VIEW */}
+        {currentView === 'detail' && selectedProduct && (
+          <ProductDetailView
+            product={selectedProduct}
+            storeSettings={storeSettings}
+            onBack={() => setCurrentView('catalog')}
+            onBuyNow={handleBuyNow}
+            onAddToCart={handleAddToCart}
+            onDownloadFree={handleDownloadFree}
+            onCopyText={handleCopyText}
+          />
+        )}
+
+        {/* CHECKOUT VIEW */}
+        {currentView === 'checkout' && (
+          <CheckoutView
+            items={checkoutItems}
+            paymentSettings={paymentSettings}
+            user={user}
+            submitting={submittingOrder}
+            onBack={() =>
+              setCurrentView(
+                checkoutMode === 'buyNow' && selectedProduct
+                  ? 'detail'
+                  : 'catalog'
+              )
+            }
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onCopyText={handleCopyText}
+            onSubmitOrder={handleSubmitOrder}
+          />
+        )}
+
+        {/* MY ORDERS VIEW */}
+        {currentView === 'orders' && (
+          <OrdersView
+            orders={userOrders}
+            storeSettings={storeSettings}
+            onBackToCatalog={() => setCurrentView('catalog')}
+            onDownloadItem={(item) => {
+              triggerFileDownload(item.fileName, item.downloadUrl, item.title);
+              showToast(`Downloading ${item.fileName}`);
+            }}
+          />
+        )}
+
+        {/* PROFILE VIEW */}
+        {currentView === 'profile' && (
+          <ProfileView
+            user={user}
+            orders={userOrders}
+            onBackToCatalog={() => setCurrentView('catalog')}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onUpdateProfile={async (name, contact) => {
+              if (!user) return;
+              await updateUserProfileInFirestore(user.id, name, contact);
+              setUser({ ...user, name, contact });
+              showToast('Profile updated');
+            }}
+            onSignOut={handleSignOut}
+            onGoToOrders={() => setCurrentView('orders')}
+          />
+        )}
+
+        {/* ADMIN PANEL VIEW */}
+        {currentView === 'admin' && adminUnlocked && isAdminAccount && (
+          <AdminPanel
+            storeSettings={storeSettings}
+            paymentSettings={paymentSettings}
+            products={products}
+            orders={orders}
+            adminDeliverables={adminDeliverables}
+            isCloudSeeded={isCloudSeeded}
+            onBackToCatalog={() => setCurrentView('catalog')}
+            onLockAdmin={() => {
+              setAdminUnlocked(false);
+              setCurrentView('catalog');
+              showToast('Admin Mode locked');
+            }}
+            onSaveStoreSettings={handleSaveStoreSettings}
+            onSavePaymentSettings={handleSavePaymentSettings}
+            onSaveProduct={handleSaveProduct}
+            onDeleteProduct={handleDeleteProduct}
+            onClearAllProducts={handleClearAllProducts}
+            onUpdateOrderStatus={handleUpdateOrderStatus}
+            onDeleteOrder={handleDeleteOrder}
+            onSeedDefaultCatalog={handleSeedDefaultCatalog}
+            onImportBackup={handleImportBackup}
+            onNotify={showToast}
+          />
+        )}
+      </main>
+
+      <footer className="mt-10 border-t border-slate-200 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          <p className="font-medium text-slate-700">
+            {storeSettings.storeName} · Verified Digital Marketplace
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setCurrentView('orders')}
+              className="hover:text-slate-900 transition-colors"
+            >
+              My Orders
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                adminUnlocked && isAdminAccount
+                  ? setCurrentView('admin')
+                  : setPasscodeModalOpen(true)
+              }
+              className="hover:text-slate-900 transition-colors"
+            >
+              {adminUnlocked && isAdminAccount ? 'Admin Panel' : 'Admin Login'}
+            </button>
+            <span>Support: {storeSettings.supportTelegram}</span>
+          </div>
+        </div>
+      </footer>
+
+      <CartDrawer
+        open={cartOpen}
+        cart={cart}
+        products={products}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemoveItem={handleRemoveCartItem}
+        onCheckout={handleCartCheckout}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => showToast('Signed in with Google')}
+      />
+
+      <PasscodeModal
+        open={passcodeModalOpen}
+        expectedPasscode={storeSettings.adminPasscode}
+        currentEmail={firebaseEmail}
+        isAdminAccount={isAdminAccount}
+        onClose={() => setPasscodeModalOpen(false)}
+        onSuccess={() => {
+          setAdminUnlocked(true);
+          setPasscodeModalOpen(false);
+          setCurrentView('admin');
+          showToast('Admin / Edit Mode unlocked');
+        }}
+      />
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 max-w-[90vw]"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">{toastMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+}

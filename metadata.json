@@ -1,0 +1,6 @@
+{
+  "name": "Asif Wingo Expert Store",
+  "description": "Mobile-first digital marketplace for Wingo HTML analyzers, Android APKs, strategy video guides, and probability tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
