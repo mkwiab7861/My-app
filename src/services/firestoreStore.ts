@@ -1,9 +1,4 @@
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  updateProfile,
-  User as FirebaseUser,
-} from 'firebase/auth';
+import { User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -24,7 +19,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
 } from '../data/defaultStore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Order,
   OrderItem,
@@ -36,7 +31,7 @@ import {
   UserProfile,
 } from '../types/store';
 
-const MEMBER_AUTH_DOMAIN = 'member.expertstore.app';
+const MEMBER_SESSION_KEY = 'awe_member_session_v2';
 const RESERVED_USERNAMES = new Set([
   'admin',
   'owner',
@@ -46,16 +41,6 @@ const RESERVED_USERNAMES = new Set([
   'system',
   'colourtradingofficial786',
 ]);
-
-interface PendingSignupDraft {
-  authEmail: string;
-  username: string;
-  name: string;
-  contact: string;
-}
-
-let pendingSignupDraft: PendingSignupDraft | null = null;
-const inFlightProfileSyncs = new Map<string, Promise<UserProfile>>();
 
 export function normalizeUsername(raw: string): string {
   return raw
@@ -69,19 +54,213 @@ export function isReservedUsername(username: string): boolean {
   return RESERVED_USERNAMES.has(normalizeUsername(username));
 }
 
-export function usernameToAuthEmail(username: string): string {
-  const clean = normalizeUsername(username);
-  return `${clean}@${MEMBER_AUTH_DOMAIN}`;
+export function isVaultUserId(uid: string | undefined | null): boolean {
+  return Boolean(uid && /^v_[a-f0-9]{36}$/.test(uid));
 }
 
-export function extractUsernameFromEmail(email: string | null | undefined): string {
-  if (!email) return '';
-  const lower = email.trim().toLowerCase();
-  const suffix = `@${MEMBER_AUTH_DOMAIN}`;
-  if (lower.endsWith(suffix)) {
-    return lower.slice(0, -suffix.length);
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function randomHex(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < byteCount; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
   }
-  return '';
+  return bytesToHex(bytes);
+}
+
+// Pure-JS SHA-256 fallback only when crypto.subtle is unavailable
+function sha256FallbackHex(input: string): string {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(input);
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+    0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const bitLen = data.length * 8;
+  const paddedLen = Math.ceil((data.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(data);
+  padded[data.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+
+  const w = new Uint32Array(64);
+  for (let i = 0; i < paddedLen; i += 64) {
+    for (let j = 0; j < 16; j++) w[j] = view.getUint32(i + j * 4, false);
+    for (let j = 16; j < 64; j++) {
+      const s0 =
+        ((w[j - 15] >>> 7) | (w[j - 15] << 25)) ^
+        ((w[j - 15] >>> 18) | (w[j - 15] << 14)) ^
+        (w[j - 15] >>> 3);
+      const s1 =
+        ((w[j - 2] >>> 17) | (w[j - 2] << 15)) ^
+        ((w[j - 2] >>> 19) | (w[j - 2] << 13)) ^
+        (w[j - 2] >>> 10);
+      w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let j = 0; j < 64; j++) {
+      const S1 =
+        ((e >>> 6) | (e << 26)) ^
+        ((e >>> 11) | (e << 21)) ^
+        ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[j] + w[j]) >>> 0;
+      const S0 =
+        ((a >>> 2) | (a << 30)) ^
+        ((a >>> 13) | (a << 19)) ^
+        ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0;
+    H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0;
+    H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0;
+    H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0;
+    H[7] = (H[7] + h) >>> 0;
+  }
+  return Array.from(H)
+    .map((n) => n.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+async function deriveVaultId(
+  username: string,
+  salt: string,
+  password: string
+): Promise<string> {
+  const saltText = `awe_v2:${salt}:${username}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const enc = new TextEncoder();
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      );
+      const bits = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: enc.encode(saltText),
+          iterations: 100000,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+      const derivedHex = bytesToHex(new Uint8Array(bits));
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        enc.encode(`vault:${derivedHex}`)
+      );
+      return `v_${bytesToHex(new Uint8Array(digest)).slice(0, 36)}`;
+    } catch {
+      // fall through to deterministic SHA-256 fallback
+    }
+  }
+
+  let acc = `${saltText}:${password}`;
+  for (let i = 0; i < 2000; i++) {
+    acc = sha256FallbackHex(`${acc}:${saltText}`);
+  }
+  return `v_${sha256FallbackHex(`vault:${acc}`).slice(0, 36)}`;
+}
+
+export function loadSavedMemberSession(): UserProfile | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(MEMBER_SESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  if (!raw) {
+    try {
+      raw = sessionStorage.getItem(MEMBER_SESSION_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (
+      parsed &&
+      typeof parsed.id === 'string' &&
+      isVaultUserId(parsed.id) &&
+      typeof parsed.name === 'string'
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore parse errors
+  }
+  return null;
+}
+
+export function saveMemberSession(profile: UserProfile): void {
+  try {
+    const serialized = JSON.stringify(profile);
+    try {
+      localStorage.setItem(MEMBER_SESSION_KEY, serialized);
+    } catch {
+      // ignore quota error
+    }
+    try {
+      sessionStorage.setItem(MEMBER_SESSION_KEY, serialized);
+    } catch {
+      // ignore quota error
+    }
+  } catch {
+    // ignore serialization error
+  }
+}
+
+export function clearMemberSession(): void {
+  try {
+    localStorage.removeItem(MEMBER_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.removeItem(MEMBER_SESSION_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 function timestampToIso(val: unknown): string {
@@ -94,6 +273,23 @@ function timestampToIso(val: unknown): string {
 
 function clampStr(val: string | undefined, max: number): string {
   return (val || '').trim().slice(0, max);
+}
+
+function mapOrderDoc(docId: string, d: Record<string, unknown>): Order {
+  return {
+    id: String(d.id || docId),
+    userId: String(d.userId || ''),
+    buyerName: String(d.buyerName || ''),
+    buyerContact: String(d.buyerContact || ''),
+    paymentMethod: d.paymentMethod as PaymentMethod,
+    amountPaid: String(d.amountPaid || ''),
+    transactionId: String(d.transactionId || ''),
+    totalPkr: Number(d.totalPkr || 0),
+    totalUsdt: Number(d.totalUsdt || 0),
+    items: Array.isArray(d.items) ? (d.items as OrderItem[]) : [],
+    status: d.status as OrderStatus,
+    createdAt: timestampToIso(d.createdAt),
+  };
 }
 
 export function subscribePublicStore(
@@ -246,6 +442,10 @@ export function subscribeOrders(
   onOrders: (orders: Order[]) => void,
   onSyncError: (err: Error) => void
 ): () => void {
+  if (isVaultUserId(uid) && !isAdminUser) {
+    return subscribeMemberOrders(uid, onOrders, onSyncError);
+  }
+
   const ordersQuery = isAdminUser
     ? query(collection(db, 'orders'), limit(100))
     : query(collection(db, 'orders'), where('userId', '==', uid), limit(50));
@@ -253,23 +453,9 @@ export function subscribeOrders(
   return onSnapshot(
     ordersQuery,
     (snapshot) => {
-      const list: Order[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          userId: String(d.userId || ''),
-          buyerName: String(d.buyerName || ''),
-          buyerContact: String(d.buyerContact || ''),
-          paymentMethod: d.paymentMethod as PaymentMethod,
-          amountPaid: String(d.amountPaid || ''),
-          transactionId: String(d.transactionId || ''),
-          totalPkr: Number(d.totalPkr || 0),
-          totalUsdt: Number(d.totalUsdt || 0),
-          items: Array.isArray(d.items) ? (d.items as OrderItem[]) : [],
-          status: d.status as OrderStatus,
-          createdAt: timestampToIso(d.createdAt),
-        };
-      });
+      const list = snapshot.docs.map((docSnap) =>
+        mapOrderDoc(docSnap.id, docSnap.data())
+      );
       list.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -284,6 +470,96 @@ export function subscribeOrders(
       }
     }
   );
+}
+
+export function subscribeMemberOrders(
+  vaultId: string,
+  onOrders: (orders: Order[]) => void,
+  onSyncError: (err: Error) => void
+): () => void {
+  const orderUnsubs = new Map<string, () => void>();
+  const ordersMap = new Map<string, Order>();
+
+  const emitSorted = () => {
+    const list = Array.from(ordersMap.values());
+    list.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    onOrders(list);
+  };
+
+  const refsQuery = query(
+    collection(db, 'users', vaultId, 'order_refs'),
+    limit(50)
+  );
+
+  const unsubRefs = onSnapshot(
+    refsQuery,
+    (snapshot) => {
+      const activeIds = new Set(
+        snapshot.docs.map((d) => String(d.data().orderId || d.id))
+      );
+
+      for (const [id, unsub] of orderUnsubs.entries()) {
+        if (!activeIds.has(id)) {
+          unsub();
+          orderUnsubs.delete(id);
+          ordersMap.delete(id);
+        }
+      }
+
+      if (activeIds.size === 0) {
+        emitSorted();
+        return;
+      }
+
+      for (const orderId of activeIds) {
+        if (orderUnsubs.has(orderId)) continue;
+        const unsubOrder = onSnapshot(
+          doc(db, 'orders', orderId),
+          (orderSnap) => {
+            if (!orderSnap.exists()) {
+              ordersMap.delete(orderId);
+            } else {
+              ordersMap.set(
+                orderId,
+                mapOrderDoc(orderSnap.id, orderSnap.data())
+              );
+            }
+            emitSorted();
+          },
+          (err) => {
+            // Silently ignore deleted/unavailable single order docs, report unexpected sync issues
+            const msg = err instanceof Error ? err.message.toLowerCase() : '';
+            if (msg.includes('unavailable') || msg.includes('offline')) {
+              onSyncError(err);
+            }
+          }
+        );
+        orderUnsubs.set(orderId, unsubOrder);
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${vaultId}/order_refs`
+        );
+      } catch (e) {
+        onSyncError(e as Error);
+      }
+    }
+  );
+
+  return () => {
+    unsubRefs();
+    for (const unsub of orderUnsubs.values()) {
+      unsub();
+    }
+    orderUnsubs.clear();
+  };
 }
 
 export async function fetchAdminDeliverables(): Promise<
@@ -306,106 +582,58 @@ export async function fetchAdminDeliverables(): Promise<
 export async function syncOrCreateUserProfile(
   fbUser: FirebaseUser
 ): Promise<UserProfile> {
-  const existingPromise = inFlightProfileSyncs.get(fbUser.uid);
-  if (existingPromise) {
-    return existingPromise;
-  }
-
-  const runSync = async (): Promise<UserProfile> => {
-    const path = `users/${fbUser.uid}`;
-    try {
-      await fbUser.getIdToken();
-      const ref = doc(db, 'users', fbUser.uid);
-      const snap = await getDoc(ref);
-      const derivedUsername = extractUsernameFromEmail(fbUser.email);
-      const matchingDraft =
-        pendingSignupDraft &&
-        fbUser.email &&
-        fbUser.email.toLowerCase() === pendingSignupDraft.authEmail.toLowerCase()
-          ? pendingSignupDraft
-          : null;
-
-      if (snap.exists()) {
-        const d = snap.data();
-        const storedUsername =
+  const path = `users/${fbUser.uid}`;
+  try {
+    await fbUser.getIdToken();
+    const ref = doc(db, 'users', fbUser.uid);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const d = snap.data();
+      return {
+        id: String(d.uid || fbUser.uid),
+        username:
           typeof d.username === 'string' && d.username.trim()
             ? d.username.trim()
-            : derivedUsername || matchingDraft?.username || undefined;
-        const storedProvider: UserProfile['authProvider'] =
-          d.authProvider === 'password'
-            ? 'password'
-            : d.authProvider === 'google'
-            ? 'google'
-            : derivedUsername
-            ? 'password'
-            : 'google';
-        return {
-          id: String(d.uid || fbUser.uid),
-          username: storedUsername,
-          name: String(
-            d.name || matchingDraft?.name || fbUser.displayName || 'Member'
-          ),
-          contact: String(
-            d.contact || matchingDraft?.contact || storedUsername || fbUser.email || ''
-          ),
-          email: String(d.email || fbUser.email || ''),
-          authProvider: storedProvider,
-          signedInAt: timestampToIso(d.createdAt),
-        };
-      }
-
-      const username = matchingDraft?.username || derivedUsername;
-      const name =
-        clampStr(matchingDraft?.name || fbUser.displayName || username || 'Member', 100) ||
-        'Member';
-      const email = clampStr(fbUser.email || '', 160);
-      const contact = clampStr(
-        matchingDraft?.contact || (username ? `@${username}` : email || name),
-        120
-      );
-      const authProvider: 'password' | 'google' =
-        matchingDraft || derivedUsername ? 'password' : 'google';
-
-      const payload: Record<string, unknown> = {
-        uid: fbUser.uid,
-        name,
-        contact,
-        email,
-        authProvider,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+            : undefined,
+        name: String(d.name || fbUser.displayName || 'Owner'),
+        contact: String(d.contact || fbUser.email || ''),
+        email: String(d.email || fbUser.email || ''),
+        authProvider: d.authProvider === 'password' ? 'password' : 'google',
+        signedInAt: timestampToIso(d.createdAt),
       };
-      if (username && username.length >= 2) {
-        payload.username = clampStr(username, 40);
-      }
-
-      await setDoc(ref, payload);
-
-      return {
-        id: fbUser.uid,
-        username: username || undefined,
-        name,
-        contact,
-        email,
-        authProvider,
-        signedInAt: new Date().toISOString(),
-      };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
-    } finally {
-      inFlightProfileSyncs.delete(fbUser.uid);
     }
-  };
 
-  const promise = runSync();
-  inFlightProfileSyncs.set(fbUser.uid, promise);
-  return promise;
+    const name = clampStr(fbUser.displayName || 'Store Owner', 100) || 'Store Owner';
+    const email = clampStr(fbUser.email || '', 160);
+    const contact = clampStr(email || name, 120);
+
+    await setDoc(ref, {
+      uid: fbUser.uid,
+      name,
+      contact,
+      email,
+      authProvider: 'google',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id: fbUser.uid,
+      name,
+      contact,
+      email,
+      authProvider: 'google',
+      signedInAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function registerMemberWithPassword(input: {
   username: string;
-  name: string;
-  contact: string;
+  name?: string;
+  contact?: string;
   password: string;
 }): Promise<UserProfile> {
   const cleanUsername = normalizeUsername(input.username);
@@ -417,54 +645,125 @@ export async function registerMemberWithPassword(input: {
   if (isReservedUsername(cleanUsername)) {
     throw new Error('This username is reserved. Please choose another username.');
   }
-
-  const cleanName = clampStr(input.name, 100);
-  const cleanContact = clampStr(input.contact, 120);
-  if (!cleanName) {
-    throw new Error('Please enter your full name.');
-  }
-  if (!cleanContact) {
-    throw new Error('Please enter your Telegram ID or contact number.');
+  if (!input.password || input.password.length < 4) {
+    throw new Error('Password must be at least 4 characters long.');
   }
 
-  const authEmail = usernameToAuthEmail(cleanUsername);
-  pendingSignupDraft = {
-    authEmail,
+  const handleRef = doc(db, 'member_handles', cleanUsername);
+  const existingHandle = await getDoc(handleRef);
+  if (existingHandle.exists()) {
+    throw new Error(
+      'This username is already registered. Switch to Sign In or pick another username.'
+    );
+  }
+
+  const salt = randomHex(16);
+  const vaultId = await deriveVaultId(cleanUsername, salt, input.password);
+  const cleanName = clampStr(input.name, 100) || cleanUsername;
+  const cleanContact = clampStr(input.contact, 120) || `@${cleanUsername}`;
+
+  const batch = writeBatch(db);
+  batch.set(handleRef, {
+    username: cleanUsername,
+    salt,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'users', vaultId), {
+    uid: vaultId,
     username: cleanUsername,
     name: cleanName,
     contact: cleanContact,
-  };
+    email: '',
+    authProvider: 'password',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 
   try {
-    const cred = await createUserWithEmailAndPassword(
-      auth,
-      authEmail,
-      input.password
-    );
-    await updateProfile(cred.user, { displayName: cleanName }).catch(
-      () => undefined
-    );
-    return await syncOrCreateUserProfile(cred.user);
-  } finally {
-    pendingSignupDraft = null;
+    await batch.commit();
+  } catch (error) {
+    const raw = error instanceof Error ? error.message.toLowerCase() : '';
+    if (raw.includes('already-exists') || raw.includes('permission-denied')) {
+      throw new Error(
+        'This username is already taken or invalid. Please choose another username.'
+      );
+    }
+    throw error;
   }
+
+  const profile: UserProfile = {
+    id: vaultId,
+    username: cleanUsername,
+    name: cleanName,
+    contact: cleanContact,
+    email: '',
+    authProvider: 'password',
+    signedInAt: new Date().toISOString(),
+  };
+  saveMemberSession(profile);
+  return profile;
 }
 
 export async function signInMemberWithPassword(
-  usernameOrEmail: string,
+  username: string,
   password: string
 ): Promise<UserProfile> {
-  const raw = usernameOrEmail.trim();
-  const loginEmail = raw.includes('@')
-    ? raw.toLowerCase()
-    : usernameToAuthEmail(raw);
-
-  if (!raw || loginEmail.startsWith('@')) {
+  const cleanUsername = normalizeUsername(username);
+  if (cleanUsername.length < 3 || cleanUsername.length > 30) {
     throw new Error('Please enter a valid username.');
   }
+  if (!password) {
+    throw new Error('Please enter your password.');
+  }
 
-  const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
-  return await syncOrCreateUserProfile(cred.user);
+  const handleSnap = await getDoc(doc(db, 'member_handles', cleanUsername));
+  if (!handleSnap.exists()) {
+    throw new Error('Incorrect username or password. Please check and try again.');
+  }
+
+  const salt = String(handleSnap.data().salt || '');
+  if (!salt) {
+    throw new Error('Account record is incomplete. Please contact support.');
+  }
+
+  const vaultId = await deriveVaultId(cleanUsername, salt, password);
+  const userSnap = await getDoc(doc(db, 'users', vaultId));
+  if (!userSnap.exists()) {
+    throw new Error('Incorrect username or password. Please check and try again.');
+  }
+
+  const d = userSnap.data();
+  const profile: UserProfile = {
+    id: String(d.uid || vaultId),
+    username: String(d.username || cleanUsername),
+    name: String(d.name || cleanUsername),
+    contact: String(d.contact || `@${cleanUsername}`),
+    email: String(d.email || ''),
+    authProvider: 'password',
+    signedInAt: timestampToIso(d.createdAt),
+  };
+  saveMemberSession(profile);
+  return profile;
+}
+
+export async function refreshMemberProfile(
+  vaultId: string
+): Promise<UserProfile | null> {
+  if (!isVaultUserId(vaultId)) return null;
+  const snap = await getDoc(doc(db, 'users', vaultId));
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  const profile: UserProfile = {
+    id: String(d.uid || vaultId),
+    username: typeof d.username === 'string' ? d.username : undefined,
+    name: String(d.name || 'Member'),
+    contact: String(d.contact || ''),
+    email: String(d.email || ''),
+    authProvider: 'password',
+    signedInAt: timestampToIso(d.createdAt),
+  };
+  saveMemberSession(profile);
+  return profile;
 }
 
 export function subscribeMembers(
@@ -478,25 +777,17 @@ export function subscribeMembers(
       const list: UserProfile[] = snapshot.docs.map((docSnap) => {
         const d = docSnap.data();
         const email = String(d.email || '');
-        const derivedUsername = extractUsernameFromEmail(email);
         const username =
           typeof d.username === 'string' && d.username.trim()
             ? d.username.trim()
-            : derivedUsername || undefined;
+            : undefined;
         return {
           id: String(d.uid || docSnap.id),
           username,
-          name: String(d.name || 'Member'),
+          name: String(d.name || username || 'Member'),
           contact: String(d.contact || ''),
           email,
-          authProvider:
-            d.authProvider === 'password'
-              ? 'password'
-              : d.authProvider === 'google'
-              ? 'google'
-              : derivedUsername
-              ? 'password'
-              : 'google',
+          authProvider: d.authProvider === 'password' ? 'password' : 'google',
           signedInAt: timestampToIso(d.createdAt),
         };
       });
@@ -679,7 +970,6 @@ export async function clearAllProductsFromFirestore(
     prodSnap.docs.forEach((d) => batch.delete(d.ref));
     delivSnap.docs.forEach((d) => batch.delete(d.ref));
 
-    // Ensure store docs exist so starter preview products never auto-repopulate
     if (storeSettings) {
       batch.set(doc(db, 'store', 'settings'), {
         storeName:
@@ -728,10 +1018,14 @@ export async function createOrderInFirestore(
     items: OrderItem[];
   }
 ): Promise<string> {
-  const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+  const isVault = isVaultUserId(uid);
+  const sixDigit = Math.floor(100000 + Math.random() * 900000);
+  const orderId = isVault
+    ? `ORD-${sixDigit}-${randomHex(4)}`
+    : `ORD-${sixDigit}`;
   const path = `orders/${orderId}`;
+
   try {
-    // Strip any downloadUrl on create; admin injects real URL on approval
     const sanitizedItems = payload.items.slice(0, 20).map((item) => ({
       productId: clampStr(item.productId, 128),
       title: clampStr(item.title, 140),
@@ -744,7 +1038,8 @@ export async function createOrderInFirestore(
       downloadUrl: '',
     }));
 
-    await setDoc(doc(db, 'orders', orderId), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'orders', orderId), {
       id: orderId,
       userId: uid,
       buyerName: clampStr(payload.buyerName, 100),
@@ -759,6 +1054,16 @@ export async function createOrderInFirestore(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (isVault) {
+      batch.set(doc(db, 'users', uid, 'order_refs', orderId), {
+        orderId,
+        userId: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
     return orderId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);

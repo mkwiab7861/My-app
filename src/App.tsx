@@ -28,11 +28,14 @@ import {
 import { ADMIN_EMAIL, auth } from './firebase';
 import {
   clearAllProductsFromFirestore,
+  clearMemberSession,
   createOrderInFirestore,
   deleteOrderFromFirestore,
   deleteProductFromFirestore,
-  extractUsernameFromEmail,
   fetchAdminDeliverables,
+  loadSavedMemberSession,
+  refreshMemberProfile,
+  saveMemberSession,
   savePaymentSettingsToFirestore,
   saveProductToFirestore,
   saveStoreSettingsToFirestore,
@@ -118,7 +121,10 @@ export default function App() {
 
   const [cart, setCart] = useState<CartItem[]>(() => loadCart());
   const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [memberUser, setMemberUser] = useState<UserProfile | null>(() =>
+    loadSavedMemberSession()
+  );
+  const [firebaseUser, setFirebaseUser] = useState<UserProfile | null>(null);
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
   const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(false);
   const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() =>
@@ -164,6 +170,10 @@ export default function App() {
       firebaseEmailVerified &&
       firebaseEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
+
+  const user = isAdminAccount
+    ? firebaseUser
+    : memberUser ?? firebaseUser;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -357,16 +367,33 @@ export default function App() {
     );
   };
 
-  // 1. Auth readiness gate
+  // 1. Auth readiness gate (Owner Google Auth + Saved Member Session refresh)
+  useEffect(() => {
+    const saved = loadSavedMemberSession();
+    if (saved) {
+      refreshMemberProfile(saved.id)
+        .then((fresh) => {
+          if (fresh) {
+            setMemberUser(fresh);
+          } else {
+            clearMemberSession();
+            setMemberUser(null);
+          }
+        })
+        .catch(() => {
+          // Keep offline saved session on transient network error
+        });
+    }
+  }, []);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
-        setUser(null);
+        setFirebaseUser(null);
         setFirebaseEmail(null);
         setFirebaseEmailVerified(false);
         setAdminUnlocked(false);
         setAdminDeliverables({});
-        setOrders([]);
         setMembers([]);
         setAuthReady(true);
         return;
@@ -378,30 +405,26 @@ export default function App() {
       setFirebaseEmail(fbUser.email);
       setFirebaseEmailVerified(verified);
 
-      const derivedUsername = extractUsernameFromEmail(fbUser.email);
       const fallbackProfile: UserProfile = {
         id: fbUser.uid,
-        username: derivedUsername || undefined,
-        name: fbUser.displayName || derivedUsername || 'Member',
-        contact: derivedUsername ? `@${derivedUsername}` : fbUser.email || '',
+        name: fbUser.displayName || 'Store Owner',
+        contact: fbUser.email || '',
         email: fbUser.email || '',
-        authProvider: derivedUsername ? 'password' : 'google',
+        authProvider: 'google',
         signedInAt: new Date().toISOString(),
       };
       try {
         const profile = await syncOrCreateUserProfile(fbUser);
-        setUser(profile);
+        setFirebaseUser(profile);
       } catch (err) {
         try {
           await fbUser.getIdToken(true);
           const retriedProfile = await syncOrCreateUserProfile(fbUser);
-          setUser(retriedProfile);
+          setFirebaseUser(retriedProfile);
         } catch (retryErr) {
-          setUser(fallbackProfile);
+          setFirebaseUser(fallbackProfile);
           if (isTransientNetworkError(retryErr) || isTransientNetworkError(err)) {
             showToast('Connection unstable — signed in with offline profile.');
-          } else {
-            showToast('Signed in! Cloud profile sync will retry shortly.');
           }
         }
       } finally {
@@ -442,7 +465,10 @@ export default function App() {
   // 3. Authenticated orders live subscription + admin deliverables & members
   const uid = user?.id;
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid) {
+      setOrders([]);
+      return;
+    }
     const unsubOrders = subscribeOrders(
       uid,
       isAdminAccount,
@@ -843,8 +869,13 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    clearMemberSession();
+    setMemberUser(null);
+    setOrders([]);
     setAdminUnlocked(false);
+    if (auth.currentUser) {
+      await signOut(auth).catch(() => undefined);
+    }
     if (currentView === 'admin') setCurrentView('catalog');
     showToast('Signed out');
   };
@@ -1111,7 +1142,13 @@ export default function App() {
             onUpdateProfile={async (name, contact) => {
               if (!user) return;
               await updateUserProfileInFirestore(user.id, name, contact);
-              setUser({ ...user, name, contact });
+              const updatedUser = { ...user, name, contact };
+              if (memberUser && memberUser.id === user.id) {
+                setMemberUser(updatedUser);
+                saveMemberSession(updatedUser);
+              } else {
+                setFirebaseUser(updatedUser);
+              }
               showToast('Profile updated');
             }}
             onSignOut={handleSignOut}
@@ -1202,13 +1239,14 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={(mode) =>
+        onSuccess={(profile, mode) => {
+          setMemberUser(profile);
           showToast(
             mode === 'signup'
-              ? 'Account created & signed in'
-              : 'Signed in successfully'
-          )
-        }
+              ? `Welcome @${profile.username}! Account created`
+              : `Logged in as @${profile.username}`
+          );
+        }}
       />
 
       <PasscodeModal

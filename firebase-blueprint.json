@@ -144,6 +144,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "name", "contact", "email", "authProvider", "createdAt", "updatedAt"]
+    },
+    "MemberHandle": {
+      "title": "MemberHandle",
+      "description": "Public username-to-salt lookup entry containing no PII or password hashes.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "salt": { "type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "salt", "createdAt"]
+    },
+    "OrderRef": {
+      "title": "OrderRef",
+      "description": "Member order index reference stored inside a member's private vault.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "createdAt"]
     }
   },
   "firestore": {
@@ -170,6 +192,14 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private authenticated buyer profiles."
+    },
+    "/users/{userId}/order_refs/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRef" },
+      "description": "Order references belonging to a member vault."
+    },
+    "/member_handles/{username}": {
+      "schema": { "$ref": "#/entities/MemberHandle" },
+      "description": "Unique username registration salts without PII."
     }
   }
 }

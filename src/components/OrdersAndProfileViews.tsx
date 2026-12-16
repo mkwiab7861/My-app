@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -227,15 +227,10 @@ export function ProfileView({
   const [contact, setContact] = useState(user?.contact || '');
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const userId = user?.id;
-  const userName = user?.name || '';
-  const userContact = user?.contact || '';
-  if (userId && name === '' && userName !== '') {
-    setName(userName);
-  }
-  if (userId && contact === '' && userContact !== '') {
-    setContact(userContact);
-  }
+  useEffect(() => {
+    setName(user?.name || '');
+    setContact(user?.contact || '');
+  }, [user?.id, user?.name, user?.contact]);
 
   const approvedCount = orders.filter(
     (o) => o.status === 'Verified / Approved'

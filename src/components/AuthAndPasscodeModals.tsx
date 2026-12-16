@@ -1,76 +1,42 @@
 import { FormEvent, useEffect, useState } from 'react';
-import {
-  EmailAuthProvider,
-  linkWithCredential,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-} from 'firebase/auth';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth';
+import { Eye, EyeOff, Lock, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
 import {
   normalizeUsername,
   registerMemberWithPassword,
   signInMemberWithPassword,
 } from '../services/firestoreStore';
+import { UserProfile } from '../types/store';
 
-function formatPasswordAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
-  const raw = err instanceof Error ? err.message : String(err || '');
-  const lower = `${code} ${raw}`.toLowerCase();
-
-  if (
-    lower.includes('operation-not-allowed') ||
-    lower.includes('admin-restricted-operation')
-  ) {
-    return 'Email/Password sign-in is not enabled yet in Firebase Console. Please enable Email/Password under Authentication → Sign-in method.';
+function formatOwnerAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message.toLowerCase() : '';
+  if (raw.includes('popup-closed-by-user') || raw.includes('cancelled-popup-request')) {
+    return 'Google sign-in window was closed before completing.';
   }
-  if (lower.includes('email-already-in-use')) {
-    return 'This username is already registered. Please sign in or pick another username.';
+  if (raw.includes('unauthorized-domain') || raw.includes('popup-blocked')) {
+    return 'Google Sign-In is blocked on this shared domain. Open the store Dev URL in Chrome to sign in as Owner.';
   }
-  if (
-    lower.includes('invalid-credential') ||
-    lower.includes('wrong-password') ||
-    lower.includes('user-not-found') ||
-    lower.includes('invalid-login-credentials')
-  ) {
-    return 'Incorrect username or password. Please check and try again.';
+  if (raw.includes('operation-not-allowed')) {
+    return 'Please sign in using Owner Google Sign-In below.';
   }
-  if (lower.includes('weak-password')) {
-    return 'Password must be at least 6 characters long.';
+  if (raw.includes('invalid-credential') || raw.includes('wrong-password')) {
+    return 'Incorrect owner email or password.';
   }
-  if (lower.includes('too-many-requests')) {
-    return 'Too many failed attempts. Please wait a moment and try again.';
-  }
-  if (lower.includes('network-request-failed')) {
-    return 'Network connection failed. Please check your internet and try again.';
-  }
-  if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
-    return 'Sign-in window was closed before completing.';
-  }
-  if (lower.includes('unauthorized-domain')) {
-    return 'Google popup is blocked on this domain. Use Owner Email & Password above instead.';
-  }
-  if (err instanceof Error && err.message && !err.message.includes('Firebase:')) {
-    return err.message;
-  }
-  return 'Could not sign in right now. Please verify your details and try again.';
+  return 'Could not sign in as owner right now. Please try Owner Google Sign-In.';
 }
 
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
-  onSuccess?: (mode: 'signup' | 'signin') => void;
+  onSuccess?: (profile: UserProfile, mode: 'signup' | 'signin') => void;
 }
 
 export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [mode, setMode] = useState<'signup' | 'signin'>('signup');
-  const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
-  const [contact, setContact] = useState('');
   const [password, setPassword] = useState('');
+  const [contact, setContact] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -99,20 +65,24 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
     setError('');
     setLoading(true);
     try {
-      if (mode === 'signup') {
-        await registerMemberWithPassword({
-          username,
-          name: fullName,
-          contact,
-          password,
-        });
-      } else {
-        await signInMemberWithPassword(username, password);
-      }
+      const profile =
+        mode === 'signup'
+          ? await registerMemberWithPassword({
+              username,
+              name: username.trim(),
+              contact,
+              password,
+            })
+          : await signInMemberWithPassword(username, password);
+
       onClose();
-      if (onSuccess) onSuccess(mode);
+      if (onSuccess) onSuccess(profile, mode);
     } catch (err) {
-      setError(formatPasswordAuthError(err));
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not complete sign in. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -139,7 +109,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
               <UserPlus className="w-4 h-4" />
             </div>
             <h2 className="font-display font-bold text-lg text-slate-900">
-              {mode === 'signup' ? 'Create Member Account' : 'Member Sign In'}
+              {mode === 'signup' ? 'Create Account' : 'Member Sign In'}
             </h2>
           </div>
           <button
@@ -169,7 +139,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Create Account
+            Sign Up
           </button>
           <button
             type="button"
@@ -182,14 +152,14 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Sign In
+            Login
           </button>
         </div>
 
         <p className="text-xs text-slate-500 mb-4 leading-relaxed">
           {mode === 'signup'
-            ? 'No Gmail needed — pick any simple username & password so your orders and downloads stay saved permanently.'
-            : 'Enter your username and password to view your orders and unlock approved downloads.'}
+            ? 'Just pick any simple username and password to create your account immediately.'
+            : 'Enter your username and password to access your orders and downloads.'}
         </p>
 
         {error && (
@@ -199,23 +169,6 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          {mode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Full Name
-              </label>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Bilal Ahmed"
-                autoComplete="name"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
-                required
-              />
-            </div>
-          )}
-
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Username
@@ -228,31 +181,16 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
+              minLength={3}
               className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
               required
             />
             {mode === 'signup' && normalizedPreview && (
               <p className="mt-1 text-[11px] text-slate-500 font-mono">
-                Your login ID: @{normalizedPreview}
+                Your ID: @{normalizedPreview}
               </p>
             )}
           </div>
-
-          {mode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Telegram ID or Phone Number
-              </label>
-              <input
-                type="text"
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="e.g. @bilal786 or 03001234567"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
-                required
-              />
-            </div>
-          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -264,10 +202,10 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={
-                  mode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'
+                  mode === 'signup' ? 'Minimum 4 characters' : 'Enter your password'
                 }
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                minLength={6}
+                minLength={4}
                 className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
                 required
               />
@@ -286,6 +224,22 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
             </div>
           </div>
 
+          {mode === 'signup' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Telegram ID or Phone{' '}
+                <span className="text-slate-400 font-normal">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder="e.g. @bilal786 or 03001234567"
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -295,10 +249,10 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
               {loading
                 ? mode === 'signup'
                   ? 'Creating Account...'
-                  : 'Signing In...'
+                  : 'Logging In...'
                 : mode === 'signup'
-                ? 'Create Account & Continue'
-                : 'Sign In'}
+                ? 'Sign Up & Continue'
+                : 'Login'}
             </span>
           </button>
         </form>
@@ -327,9 +281,7 @@ export function PasscodeModal({
   const [code, setCode] = useState('');
   const [ownerEmail, setOwnerEmail] = useState(ADMIN_EMAIL);
   const [ownerPassword, setOwnerPassword] = useState('');
-  const [newLinkedPassword, setNewLinkedPassword] = useState('');
-  const [showLinkPassword, setShowLinkPassword] = useState(false);
-  const [linkStatus, setLinkStatus] = useState('');
+  const [showEmailLogin, setShowEmailLogin] = useState(false);
   const [error, setError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
@@ -339,9 +291,7 @@ export function PasscodeModal({
     setCode('');
     setOwnerEmail(ADMIN_EMAIL);
     setOwnerPassword('');
-    setNewLinkedPassword('');
-    setShowLinkPassword(false);
-    setLinkStatus('');
+    setShowEmailLogin(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -350,6 +300,18 @@ export function PasscodeModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const handleGoogleAdminSignIn = async () => {
+    setSigningIn(true);
+    setError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setError(formatOwnerAuthError(err));
+    } finally {
+      setSigningIn(false);
+    }
+  };
 
   const handleOwnerPasswordSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -362,47 +324,7 @@ export function PasscodeModal({
         ownerPassword
       );
     } catch (err) {
-      setError(formatPasswordAuthError(err));
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
-  const handleGoogleAdminSignIn = async () => {
-    setSigningIn(true);
-    setError('');
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setError(formatPasswordAuthError(err));
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
-  const handleLinkOwnerPassword = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!auth.currentUser || !auth.currentUser.email) return;
-    if (newLinkedPassword.length < 6) {
-      setError('Owner password must be at least 6 characters.');
-      return;
-    }
-    setSigningIn(true);
-    setError('');
-    setLinkStatus('');
-    try {
-      const cred = EmailAuthProvider.credential(
-        auth.currentUser.email,
-        newLinkedPassword
-      );
-      await linkWithCredential(auth.currentUser, cred);
-      setNewLinkedPassword('');
-      setShowLinkPassword(false);
-      setLinkStatus(
-        'Owner password linked! You can now sign into Admin on any link using Email & Password.'
-      );
-    } catch (err) {
-      setError(formatPasswordAuthError(err));
+      setError(formatOwnerAuthError(err));
     } finally {
       setSigningIn(false);
     }
@@ -422,10 +344,6 @@ export function PasscodeModal({
       setError('Incorrect passcode. Default passcode is 1234.');
     }
   };
-
-  const hasPasswordLinked = Boolean(
-    auth.currentUser?.providerData?.some((p) => p.providerId === 'password')
-  );
 
   return (
     <div
@@ -462,144 +380,107 @@ export function PasscodeModal({
         {!isAdminAccount ? (
           <div className="space-y-3">
             <p className="text-xs text-slate-600 leading-relaxed">
-              Sign in with the verified store owner account (
+              Sign in with the store owner account (
               <span className="font-mono font-semibold text-slate-800">
                 {ADMIN_EMAIL}
               </span>
               ) to manage products, orders, and members.
             </p>
-            {currentEmail && (
-              <p className="text-[11px] text-slate-500">
-                Currently signed in as: <span className="font-mono">{currentEmail}</span>
-              </p>
-            )}
             {error && (
               <p className="text-xs font-medium text-red-600 break-words">
                 {error}
               </p>
             )}
-            <form onSubmit={handleOwnerPasswordSignIn} className="space-y-2.5">
-              <input
-                type="email"
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
-                placeholder="Owner Email"
-                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
-                required
-              />
-              <input
-                type="password"
-                value={ownerPassword}
-                onChange={(e) => setOwnerPassword(e.target.value)}
-                placeholder="Owner Password"
-                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
-                required
-              />
-              <button
-                type="submit"
-                disabled={signingIn}
-                className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold"
-              >
-                {signingIn ? 'Signing in...' : 'Sign in with Owner Password'}
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={handleGoogleAdminSignIn}
+              disabled={signingIn}
+              className="w-full min-h-[46px] rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold"
+            >
+              {signingIn ? 'Signing in...' : 'Sign in with Owner Google Account'}
+            </button>
 
-            <div className="pt-2 border-t border-slate-100">
+            {!showEmailLogin ? (
               <button
                 type="button"
-                onClick={handleGoogleAdminSignIn}
-                disabled={signingIn}
-                className="w-full min-h-[38px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium"
+                onClick={() => setShowEmailLogin(true)}
+                className="w-full text-xs text-slate-500 hover:text-slate-800 font-medium pt-1"
               >
-                Owner Google Sign-In (Dev Setup)
+                Or use Owner Email &amp; Password
               </button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <form onSubmit={handleSubmit} className="space-y-3">
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span className="truncate">Owner verified: {currentEmail}</span>
-              </div>
-
-              <p className="text-xs text-slate-500">
-                Enter your store admin passcode (default:{' '}
-                <span className="font-mono font-semibold text-slate-700">
-                  1234
-                </span>
-                ).
-              </p>
-
-              <input
-                type="password"
-                inputMode="numeric"
-                value={code}
-                onChange={(e) => {
-                  setCode(e.target.value);
-                  setError('');
-                }}
-                placeholder="Enter passcode"
-                autoFocus
-                className="w-full min-h-[46px] px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-violet-600 focus:outline-none text-center font-mono text-lg tracking-widest"
-                required
-              />
-
-              {error && (
-                <p className="text-xs font-medium text-red-600 text-center">
-                  {error}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-              >
-                Unlock Admin Mode
-              </button>
-            </form>
-
-            {linkStatus && (
-              <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-                {linkStatus}
-              </p>
-            )}
-
-            {!hasPasswordLinked && !showLinkPassword && (
-              <button
-                type="button"
-                onClick={() => setShowLinkPassword(true)}
-                className="w-full text-xs text-violet-700 hover:underline font-medium inline-flex items-center justify-center gap-1.5 pt-1"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Set Owner Password for Shared Link Admin Access</span>
-              </button>
-            )}
-
-            {showLinkPassword && (
+            ) : (
               <form
-                onSubmit={handleLinkOwnerPassword}
-                className="pt-2 border-t border-slate-100 space-y-2"
+                onSubmit={handleOwnerPasswordSignIn}
+                className="pt-2 border-t border-slate-100 space-y-2.5"
               >
                 <input
+                  type="email"
+                  value={ownerEmail}
+                  onChange={(e) => setOwnerEmail(e.target.value)}
+                  placeholder="Owner Email"
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono"
+                  required
+                />
+                <input
                   type="password"
-                  value={newLinkedPassword}
-                  onChange={(e) => setNewLinkedPassword(e.target.value)}
-                  placeholder="Choose Owner Password (min 6 chars)"
-                  minLength={6}
-                  className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+                  value={ownerPassword}
+                  onChange={(e) => setOwnerPassword(e.target.value)}
+                  placeholder="Owner Password"
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm"
                   required
                 />
                 <button
                   type="submit"
                   disabled={signingIn}
-                  className="w-full min-h-[38px] rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold"
+                  className="w-full min-h-[40px] rounded-xl bg-slate-900 text-white text-xs font-semibold"
                 >
-                  {signingIn ? 'Saving...' : 'Save Owner Password'}
+                  {signingIn ? 'Signing in...' : 'Sign in with Password'}
                 </button>
               </form>
             )}
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="truncate">Owner verified: {currentEmail}</span>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Enter your store admin passcode (default:{' '}
+              <span className="font-mono font-semibold text-slate-700">
+                1234
+              </span>
+              ).
+            </p>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setError('');
+              }}
+              placeholder="Enter passcode"
+              autoFocus
+              className="w-full min-h-[46px] px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-violet-600 focus:outline-none text-center font-mono text-lg tracking-widest"
+              required
+            />
+
+            {error && (
+              <p className="text-xs font-medium text-red-600 text-center">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
+            >
+              Unlock Admin Mode
+            </button>
+          </form>
         )}
       </div>
     </div>
