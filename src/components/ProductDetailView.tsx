@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Download,
   FileText,
   Headphones,
@@ -66,12 +67,12 @@ export function ProductDetailView({
 
   const safeIdx = activeSlideIdx < slides.length ? activeSlideIdx : 0;
   const activeOrientation = slideRatios[safeIdx] || 'landscape';
-  const frameAspectClass =
+  const desktopAspectClass =
     activeOrientation === 'portrait'
-      ? 'aspect-[4/5] max-h-[520px]'
+      ? 'lg:aspect-[4/5] lg:max-h-[460px]'
       : activeOrientation === 'square'
-      ? 'aspect-square max-h-[460px]'
-      : 'aspect-[4/3] max-h-[440px]';
+      ? 'lg:aspect-square lg:max-h-[420px]'
+      : 'lg:aspect-[4/3] lg:max-h-[420px]';
 
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (slides.length <= 1) return;
@@ -103,24 +104,41 @@ export function ProductDetailView({
   );
 
   return (
-    <section className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
-      <button
-        type="button"
-        onClick={onBack}
-        className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5 rounded-xl px-2 -ml-2 hover:bg-white transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Catalog</span>
-      </button>
+    <section className="max-w-6xl mx-auto px-3 sm:px-6 py-3 sm:py-6">
+      {/* Compact Header Row: Back + Quiet Specs */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[40px] inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 rounded-xl px-2 -ml-2 hover:bg-white transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Catalog</span>
+        </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Left: Main Preview + Slide Controls + Thumbnails */}
-        <div className="lg:col-span-6 space-y-3">
-          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 font-mono truncate">
+          <span className="font-semibold text-slate-700">
+            {formatProductTypeLabel(product.format)}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">{product.fileSize}</span>
+          <span className="hidden sm:inline" aria-hidden="true">
+            ·
+          </span>
+          <span className="hidden sm:inline text-emerald-700 font-medium">
+            {product.deliveryNote}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-6 lg:gap-8 items-start">
+        {/* Left: Compact Preview on Mobile so Pay Button Stays Above the Fold */}
+        <div className="lg:col-span-6 space-y-2.5 sm:space-y-3">
+          <div className="bg-white rounded-2xl border border-slate-200 p-2 sm:p-3 shadow-xs">
             <div
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
-              className={`relative w-full rounded-xl overflow-hidden bg-slate-900/5 transition-[aspect-ratio] duration-300 ${frameAspectClass}`}
+              className={`relative w-full h-[200px] sm:h-[260px] lg:h-auto rounded-xl overflow-hidden bg-slate-900/5 transition-[aspect-ratio] duration-300 ${desktopAspectClass}`}
             >
               {slides.map((src, idx) => {
                 const isCurrent = idx === safeIdx;
@@ -163,7 +181,7 @@ export function ProductDetailView({
               })}
               {(product.isFree || product.discountBadge) && (
                 <span
-                  className={`absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md text-xs font-bold tracking-wide shadow-xs ${
+                  className={`absolute top-2.5 left-2.5 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[11px] sm:text-xs font-bold tracking-wide shadow-xs ${
                     product.isFree
                       ? 'bg-emerald-600 text-white'
                       : 'bg-orange-600 text-white'
@@ -183,7 +201,7 @@ export function ProductDetailView({
                       )
                     }
                     aria-label="Previous slide"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -193,11 +211,11 @@ export function ProductDetailView({
                       setActiveSlideIdx((safeIdx + 1) % slides.length)
                     }
                     aria-label="Next slide"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <span className="absolute bottom-2.5 right-2.5 z-20 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[11px] font-mono tabular-nums">
+                  <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] sm:text-[11px] font-mono tabular-nums">
                     {safeIdx + 1} / {slides.length}
                   </span>
                 </>
@@ -205,7 +223,7 @@ export function ProductDetailView({
             </div>
 
             {slides.length > 1 && (
-              <div className="grid grid-cols-3 gap-2.5 mt-3">
+              <div className="grid grid-cols-3 gap-2 mt-2 sm:mt-3">
                 {slides.map((thumb, idx) => {
                   const isSelected = safeIdx === idx;
                   return (
@@ -214,7 +232,7 @@ export function ProductDetailView({
                       type="button"
                       onClick={() => setActiveSlideIdx(idx)}
                       aria-label={`Preview slide ${idx + 1}`}
-                      className={`rounded-xl overflow-hidden aspect-[4/3] bg-slate-50 border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
+                      className={`rounded-lg sm:rounded-xl overflow-hidden h-11 sm:h-16 lg:h-auto lg:aspect-[4/3] bg-slate-50 border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
                         isSelected
                           ? 'border-violet-700 ring-2 ring-violet-700/20'
                           : 'border-slate-200 opacity-80 hover:opacity-100'
@@ -233,8 +251,8 @@ export function ProductDetailView({
             )}
           </div>
 
-          {/* 3 Info Cards Side by Side */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+          {/* 3 Info Cards — Shown under preview on desktop, kept below CTA on mobile */}
+          <div className="hidden lg:grid grid-cols-3 gap-3">
             <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">
               <p className="text-[11px] font-medium text-slate-500">Format</p>
               <p className="mt-0.5 text-sm font-display font-bold text-slate-900">
@@ -258,12 +276,12 @@ export function ProductDetailView({
           </div>
         </div>
 
-        {/* Right: Contiguous Purchase Module */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-            {/* Offer Tag */}
+        {/* Right: Title + Price + Immediate Pay/Download CTA Visible on Same Screen */}
+        <div className="lg:col-span-6 space-y-3.5 sm:space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs">
+            {/* Offer Line */}
             {(product.offerTag || product.discountBadge) && (
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-1">
                 {product.offerTag && (
                   <span className="text-violet-700">{product.offerTag}</span>
                 )}
@@ -284,77 +302,54 @@ export function ProductDetailView({
               </div>
             )}
 
-            <h1 className="font-display font-bold text-2xl sm:text-[26px] text-slate-900 leading-tight text-balance">
+            <h1 className="font-display font-bold text-lg sm:text-[26px] text-slate-900 leading-snug text-balance">
               {product.title}
             </h1>
 
-            {/* Exact File Name */}
-            <div className="mt-2.5 flex items-center gap-2 text-xs font-mono text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
-              <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-              <span className="truncate">{product.fileName}</span>
-            </div>
-
-            {/* Price Block */}
-            <div className="mt-5 pb-5 border-b border-slate-100">
+            {/* Price & Payment Options Summary */}
+            <div className="mt-2.5 sm:mt-4">
               {product.isFree ? (
                 <div className="flex items-baseline gap-2.5">
-                  <span className="font-display font-extrabold text-3xl text-emerald-600 tabular-nums">
+                  <span className="font-display font-extrabold text-2xl sm:text-3xl text-emerald-600 tabular-nums">
                     Free Download
                   </span>
-                  <span className="text-sm text-slate-500 tabular-nums">
+                  <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
                     Rs 0 · $0.0 USDT
                   </span>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
-                  <span className="font-display font-extrabold text-3xl text-slate-900">
-                    Rs {product.pricePkr.toLocaleString()}
-                  </span>
-                  {product.originalPricePkr &&
-                    product.originalPricePkr > product.pricePkr && (
-                      <span className="text-base text-slate-400 line-through">
-                        Rs {product.originalPricePkr.toLocaleString()}
-                      </span>
-                    )}
-                  <span className="text-sm font-mono font-semibold text-violet-700">
-                    ${product.priceUsdt.toFixed(1)} USDT
-                  </span>
+                <div>
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 tabular-nums">
+                    <span className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900">
+                      Rs {product.pricePkr.toLocaleString()}
+                    </span>
+                    {product.originalPricePkr &&
+                      product.originalPricePkr > product.pricePkr && (
+                        <span className="text-sm sm:text-base text-slate-400 line-through">
+                          Rs {product.originalPricePkr.toLocaleString()}
+                        </span>
+                      )}
+                    <span className="text-xs sm:text-sm font-mono font-semibold text-violet-700">
+                      ${product.priceUsdt.toFixed(1)} USDT
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+                    <span>
+                      Pay via <strong>NayaPay</strong> or <strong>USDT</strong> · Instant TID verification
+                    </span>
+                  </p>
                 </div>
               )}
             </div>
 
-            {/* Description */}
-            <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-              {product.description}
-            </p>
-
-            {/* Optional Note Box */}
-            {product.noteBox && (
-              <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-violet-700 mt-0.5 shrink-0" />
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  {product.noteBox}
-                </p>
-              </div>
-            )}
-
-            {/* Reseller / Cashback / Bonus Info Banner */}
-            {product.bonusNote && (
-              <div className="mt-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 flex items-start gap-2.5">
-                <BadgePercent className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
-                <p className="text-xs sm:text-sm text-emerald-900 leading-relaxed">
-                  {product.bonusNote}
-                </p>
-              </div>
-            )}
-
-            {/* Primary Action Buttons */}
-            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+            {/* Primary Action Buttons Immediately Above the Fold */}
+            <div className="mt-3.5 sm:mt-4 flex flex-row gap-2">
               {product.isFree ? (
                 <button
                   type="button"
                   onClick={() => onDownloadFree(product)}
-                  className="w-full min-h-[48px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+                  className="w-full min-h-[48px] px-4 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>Download Free Now ({product.fileSize})</span>
@@ -364,29 +359,90 @@ export function ProductDetailView({
                   <button
                     type="button"
                     onClick={() => onBuyNow(product)}
-                    className="flex-1 min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+                    className="flex-1 min-h-[48px] px-4 sm:px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 active:scale-[0.98] transition-all shadow-sm"
                   >
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span className="truncate">
-                      Buy Now — Rs {product.pricePkr.toLocaleString()} / $
-                      {product.priceUsdt.toFixed(1)} USDT
+                      Pay &amp; Buy Now — Rs {product.pricePkr.toLocaleString()}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onAddToCart(product)}
-                    className="min-h-[48px] px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-violet-50 hover:border-violet-200 text-slate-800 hover:text-violet-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shrink-0"
+                    aria-label="Add to Cart"
+                    className="min-h-[48px] px-3.5 sm:px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-violet-50 hover:border-violet-200 text-slate-800 hover:text-violet-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all shrink-0"
                   >
                     <ShoppingCart className="w-4 h-4" />
-                    <span>Add to Cart</span>
+                    <span className="hidden sm:inline">Add to Cart</span>
+                    <span className="sm:hidden">Cart</span>
                   </button>
                 </>
               )}
             </div>
+
+            {/* File Details, How-to-Pay Steps & Description Below CTA */}
+            <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
+              {!product.isFree && (
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  How to pay: Tap <strong>Pay &amp; Buy Now</strong> above → scan QR or copy NayaPay / USDT account → submit Transaction ID (TID) to unlock instant download.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+                <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="truncate">{product.fileName}</span>
+              </div>
+
+              {product.description && (
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+
+              {product.noteBox && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-start gap-2.5">
+                  <Info className="w-4 h-4 text-violet-700 mt-0.5 shrink-0" />
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                    {product.noteBox}
+                  </p>
+                </div>
+              )}
+
+              {product.bonusNote && (
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3 flex items-start gap-2.5">
+                  <BadgePercent className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+                  <p className="text-xs sm:text-sm text-emerald-900 leading-relaxed">
+                    {product.bonusNote}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Mobile 3 Info Cards */}
+          <div className="grid grid-cols-3 gap-2 lg:hidden">
+            <div className="bg-white rounded-xl border border-slate-200 p-2.5 text-center">
+              <p className="text-[11px] font-medium text-slate-500">Format</p>
+              <p className="mt-0.5 text-xs font-display font-bold text-slate-900">
+                {formatProductTypeLabel(product.format)}
+              </p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-2.5 text-center">
+              <p className="text-[11px] font-medium text-slate-500">Size</p>
+              <p className="mt-0.5 text-xs font-display font-bold text-slate-900 tabular-nums">
+                {product.fileSize}
+              </p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-2.5 text-center">
+              <p className="text-[11px] font-medium text-slate-500">Delivery</p>
+              <p className="mt-0.5 text-xs font-display font-bold text-emerald-700 truncate">
+                {product.deliveryNote}
+              </p>
+            </div>
           </div>
 
           {/* Customer Support Section */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
             <h2 className="font-display font-semibold text-sm text-slate-900">
               Customer Support & Password Help
             </h2>
@@ -394,7 +450,7 @@ export function ProductDetailView({
               Need help with installation, file password, or fast TID verification? Reach out directly:
             </p>
 
-            <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
               <a
                 href={telegramContactHref}
                 target="_blank"
