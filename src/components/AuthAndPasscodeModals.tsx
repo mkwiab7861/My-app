@@ -6,6 +6,7 @@ import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
 function formatAuthError(err: unknown): {
   message: string;
   needsExternalBrowser: boolean;
+  needsDomainAuth: boolean;
 } {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -19,8 +20,10 @@ function formatAuthError(err: unknown): {
     lower.includes('cancelled-popup-request')
   ) {
     return {
-      message: 'Sign-in window was closed before completing. Please tap Continue with Google again.',
+      message:
+        'Sign-in window was closed before completing. Please tap Continue with Google again.',
       needsExternalBrowser: false,
+      needsDomainAuth: false,
     };
   }
   if (
@@ -33,13 +36,16 @@ function formatAuthError(err: unknown): {
       message:
         'Your browser or in-app browser (like Telegram) blocked Google Sign-In popup. Please allow popups or copy the link and open it in Chrome / Safari.',
       needsExternalBrowser: true,
+      needsDomainAuth: false,
     };
   }
   if (lower.includes('unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' ? window.location.hostname : '';
     return {
-      message:
-        'This domain is waiting for Google Sign-In authorization. Please open the store in Chrome or try again shortly.',
-      needsExternalBrowser: true,
+      message: `This domain (${host || 'current URL'}) needs to be added under Firebase Console → Authentication → Settings → Authorized domains.`,
+      needsExternalBrowser: false,
+      needsDomainAuth: true,
     };
   }
   if (lower.includes('network-request-failed')) {
@@ -47,6 +53,7 @@ function formatAuthError(err: unknown): {
       message:
         'Network connection failed during sign-in. Please check your internet connection and try again.',
       needsExternalBrowser: false,
+      needsDomainAuth: false,
     };
   }
   if (lower.includes('account-exists-with-different-credential')) {
@@ -54,12 +61,14 @@ function formatAuthError(err: unknown): {
       message:
         'An account already exists with this email using another sign-in method.',
       needsExternalBrowser: false,
+      needsDomainAuth: false,
     };
   }
   return {
     message:
       'Could not complete Google Sign-In here. Please try again or open this link in Chrome / Safari.',
     needsExternalBrowser: true,
+    needsDomainAuth: false,
   };
 }
 
@@ -73,12 +82,14 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showBrowserHelp, setShowBrowserHelp] = useState(false);
+  const [showDomainHelp, setShowDomainHelp] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
     setShowBrowserHelp(false);
+    setShowDomainHelp(false);
     setCopiedUrl(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -93,6 +104,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
     setLoading(true);
     setError('');
     setShowBrowserHelp(false);
+    setShowDomainHelp(false);
     try {
       await signInWithPopup(auth, googleProvider);
       onClose();
@@ -101,14 +113,15 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
       const formatted = formatAuthError(err);
       setError(formatted.message);
       setShowBrowserHelp(formatted.needsExternalBrowser);
+      setShowDomainHelp(formatted.needsDomainAuth);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCopyStoreUrl = async () => {
+  const handleCopyValue = async (val: string) => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(val);
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
@@ -149,22 +162,36 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
 
         {error && (
           <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 space-y-2">
-            <p>{error}</p>
-            {showBrowserHelp && (
+            <p className="break-words">{error}</p>
+            {(showBrowserHelp || showDomainHelp) && (
               <button
                 type="button"
-                onClick={handleCopyStoreUrl}
+                onClick={() =>
+                  handleCopyValue(
+                    showDomainHelp
+                      ? window.location.hostname
+                      : window.location.href
+                  )
+                }
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 font-semibold hover:bg-red-50"
               >
                 {copiedUrl ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>Link Copied — Open in Chrome</span>
+                    <span>
+                      {showDomainHelp
+                        ? 'Domain Copied'
+                        : 'Link Copied — Open in Chrome'}
+                    </span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Store Link for Chrome</span>
+                    <span>
+                      {showDomainHelp
+                        ? 'Copy Domain Name'
+                        : 'Copy Store Link for Chrome'}
+                    </span>
                   </>
                 )}
               </button>
