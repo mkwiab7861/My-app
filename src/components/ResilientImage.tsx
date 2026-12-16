@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileCode2, Film, Package, Smartphone, Wrench } from 'lucide-react';
+import { FileCode2, FileText, Film, Package, Smartphone } from 'lucide-react';
 import { ProductFormat } from '../types/store';
 
 export function normalizeImageUrl(raw?: string): string {
@@ -25,16 +25,22 @@ interface ResilientImageProps {
   src?: string;
   alt: string;
   className?: string;
+  imgClassName?: string;
   format?: ProductFormat;
   fallbackTitle?: string;
+  fillBackdrop?: boolean;
+  onImageLoad?: (width: number, height: number) => void;
 }
 
 export function ResilientImage({
   src,
   alt,
   className = '',
+  imgClassName = '',
   format = 'HTML',
   fallbackTitle,
+  fillBackdrop = false,
+  onImageLoad,
 }: ResilientImageProps) {
   const resolvedSrc = normalizeImageUrl(src);
   const [hasError, setHasError] = useState(false);
@@ -49,8 +55,8 @@ export function ResilientImage({
         ? Smartphone
         : format === 'VIDEO'
         ? Film
-        : format === 'TOOL'
-        ? Wrench
+        : format === 'TOOL' || format === 'PDF'
+        ? FileText
         : format === 'HTML'
         ? FileCode2
         : Package;
@@ -73,14 +79,52 @@ export function ResilientImage({
     );
   }
 
+  if (fillBackdrop) {
+    return (
+      <div className={`relative w-full h-full overflow-hidden bg-slate-900/90 ${className}`}>
+        <img
+          src={resolvedSrc}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover scale-115 blur-xl brightness-75 saturate-125 pointer-events-none select-none"
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          src={resolvedSrc}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            if (el.naturalWidth && el.naturalHeight) {
+              onImageLoad?.(el.naturalWidth, el.naturalHeight);
+            }
+          }}
+          onError={() => setHasError(true)}
+          className={`relative z-10 w-full h-full object-contain ${imgClassName}`}
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
+    );
+  }
+
   return (
     <img
       src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
+      onLoad={(e) => {
+        const el = e.currentTarget;
+        if (el.naturalWidth && el.naturalHeight) {
+          onImageLoad?.(el.naturalWidth, el.naturalHeight);
+        }
+      }}
       onError={() => setHasError(true)}
       className={className}
       loading="lazy"
+      decoding="async"
     />
   );
 }

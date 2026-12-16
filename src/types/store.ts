@@ -1,6 +1,17 @@
-export type ProductFormat = 'HTML' | 'APK' | 'VIDEO' | 'TOOL';
+export type ProductFormat = 'HTML' | 'APK' | 'VIDEO' | 'PDF' | 'TOOL';
 
-export type CategoryFilter = 'All Files' | 'APK Predictor' | 'Trick Video' | 'PDF Learning';
+export function formatProductTypeLabel(format: ProductFormat | string): string {
+  if (format === 'TOOL' || format === 'PDF') return 'Analysis PDF';
+  return format;
+}
+
+export type CategoryFilter =
+  | 'All Files'
+  | 'APK Predictor'
+  | 'Trick Videos'
+  | 'Free Videos'
+  | 'Paid Videos'
+  | 'PDF Learning';
 
 export type PaymentMethod = 'NayaPay' | 'USDT';
 

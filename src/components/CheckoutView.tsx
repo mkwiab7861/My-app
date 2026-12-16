@@ -10,11 +10,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  formatProductTypeLabel,
   OrderItem,
   PaymentMethod,
   PaymentSettings,
   UserProfile,
 } from '../types/store';
+import { loadCheckoutDraft, saveCheckoutDraft } from '../utils/storage';
 import { PaymentQrBox } from './PaymentQrBox';
 
 interface CheckoutViewProps {
@@ -50,11 +52,21 @@ export function CheckoutView({
   const totalPkr = items.reduce((s, i) => s + i.pricePkr * i.quantity, 0);
   const totalUsdt = items.reduce((s, i) => s + i.priceUsdt * i.quantity, 0);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('NayaPay');
-  const [buyerName, setBuyerName] = useState(user?.name || '');
-  const [buyerContact, setBuyerContact] = useState(user?.contact || '');
+  const [initialDraft] = useState(() => loadCheckoutDraft());
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+    initialDraft.paymentMethod === 'USDT' ? 'USDT' : 'NayaPay'
+  );
+  const [buyerName, setBuyerName] = useState(
+    () => initialDraft.buyerName || user?.name || ''
+  );
+  const [buyerContact, setBuyerContact] = useState(
+    () => initialDraft.buyerContact || user?.contact || ''
+  );
   const [amountPaid, setAmountPaid] = useState(`Rs ${totalPkr}`);
-  const [transactionId, setTransactionId] = useState('');
+  const [transactionId, setTransactionId] = useState(
+    () => initialDraft.transactionId || ''
+  );
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -64,6 +76,35 @@ export function CheckoutView({
       setBuyerContact((prev) => prev || user.contact);
     }
   }, [user]);
+
+  useEffect(() => {
+    saveCheckoutDraft({
+      paymentMethod,
+      buyerName,
+      buyerContact,
+      transactionId,
+    });
+  }, [paymentMethod, buyerName, buyerContact, transactionId]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      saveCheckoutDraft({
+        paymentMethod,
+        buyerName,
+        buyerContact,
+        transactionId,
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushDraft);
+    };
+  }, [paymentMethod, buyerName, buyerContact, transactionId]);
 
   useEffect(() => {
     if (paymentMethod === 'USDT') {
@@ -427,7 +468,7 @@ export function CheckoutView({
                     {item.title}
                   </p>
                   <p className="text-xs font-mono text-slate-500 truncate">
-                    {item.format} · {item.fileName} × {item.quantity}
+                    {formatProductTypeLabel(item.format)} · {item.fileName} × {item.quantity}
                   </p>
                 </div>
                 <div className="text-right shrink-0 tabular-nums">

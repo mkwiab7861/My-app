@@ -4,8 +4,11 @@ import {
   DEFAULT_STORE_SETTINGS,
 } from '../data/defaultStore';
 import {
+  AppView,
   CartItem,
+  CategoryFilter,
   Order,
+  PaymentMethod,
   PaymentSettings,
   Product,
   StoreDataBackup,
@@ -21,7 +24,32 @@ const KEYS = {
   CART: 'awe_cart_v1',
   USER: 'awe_user_v1',
   ADMIN_UNLOCKED: 'awe_admin_unlocked_v1',
+  NAV_STATE: 'awe_nav_state_v1',
+  CHECKOUT_DRAFT: 'awe_checkout_draft_v1',
+  ADMIN_TAB: 'awe_admin_tab_v1',
 };
+
+const NAV_STATE_TTL_MS = 12 * 60 * 60 * 1000;
+
+export interface PersistedNavState {
+  currentView: AppView;
+  selectedProductId: string | null;
+  checkoutMode: 'cart' | 'buyNow';
+  buyNowProduct: Product | null;
+  activeCategory: CategoryFilter;
+  searchQuery: string;
+  scrollY: number;
+  updatedAt: number;
+}
+
+export interface CheckoutDraft {
+  paymentMethod: PaymentMethod;
+  buyerName: string;
+  buyerContact: string;
+  transactionId: string;
+}
+
+export type AdminTabType = 'orders' | 'products' | 'store' | 'payments' | 'backup';
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -108,6 +136,234 @@ export function saveAdminUnlocked(unlocked: boolean): void {
     localStorage.setItem(KEYS.ADMIN_UNLOCKED, 'true');
   } else {
     localStorage.removeItem(KEYS.ADMIN_UNLOCKED);
+  }
+}
+
+const VALID_VIEWS: AppView[] = [
+  'catalog',
+  'detail',
+  'checkout',
+  'orders',
+  'profile',
+  'admin',
+];
+
+const VALID_CATEGORIES: CategoryFilter[] = [
+  'All Files',
+  'APK Predictor',
+  'Trick Videos',
+  'Free Videos',
+  'Paid Videos',
+  'PDF Learning',
+];
+
+export function parseHashNavState(): {
+  view?: AppView;
+  productId?: string | null;
+} {
+  try {
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#')) return {};
+    const params = new URLSearchParams(hash.slice(1));
+    const v = params.get('v') as AppView | null;
+    const p = params.get('p');
+    const result: { view?: AppView; productId?: string | null } = {};
+    if (v && VALID_VIEWS.includes(v)) {
+      result.view = v;
+    }
+    if (p) {
+      result.productId = p;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function loadNavState(): PersistedNavState {
+  const fallback: PersistedNavState = {
+    currentView: 'catalog',
+    selectedProductId: null,
+    checkoutMode: 'cart',
+    buyNowProduct: null,
+    activeCategory: 'All Files',
+    searchQuery: '',
+    scrollY: 0,
+    updatedAt: Date.now(),
+  };
+
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(KEYS.NAV_STATE);
+  } catch {
+    // ignore sessionStorage errors
+  }
+  if (!raw) {
+    try {
+      raw = localStorage.getItem(KEYS.NAV_STATE);
+    } catch {
+      // ignore localStorage errors
+    }
+  }
+
+  const parsed = safeParse<Partial<PersistedNavState> | null>(raw, null);
+  const hashState = parseHashNavState();
+
+  const isFresh =
+    parsed &&
+    typeof parsed.updatedAt === 'number' &&
+    Date.now() - parsed.updatedAt <= NAV_STATE_TTL_MS;
+
+  const base = isFresh && parsed ? parsed : {};
+  const candidateView = hashState.view || base.currentView;
+  const currentView =
+    candidateView && VALID_VIEWS.includes(candidateView)
+      ? candidateView
+      : fallback.currentView;
+
+  const selectedProductId =
+    hashState.productId ??
+    (typeof base.selectedProductId === 'string' ? base.selectedProductId : null);
+
+  const rawCat =
+    (base.activeCategory as string | undefined) === 'Trick Video'
+      ? 'Trick Videos'
+      : base.activeCategory;
+  const activeCategory =
+    rawCat && VALID_CATEGORIES.includes(rawCat)
+      ? rawCat
+      : fallback.activeCategory;
+
+  return {
+    currentView,
+    selectedProductId,
+    checkoutMode: base.checkoutMode === 'buyNow' ? 'buyNow' : 'cart',
+    buyNowProduct: base.buyNowProduct || null,
+    activeCategory,
+    searchQuery: typeof base.searchQuery === 'string' ? base.searchQuery : '',
+    scrollY: typeof base.scrollY === 'number' && base.scrollY > 0 ? base.scrollY : 0,
+    updatedAt: Date.now(),
+  };
+}
+
+export function saveNavState(state: Omit<PersistedNavState, 'updatedAt'>): void {
+  const payload: PersistedNavState = {
+    ...state,
+    updatedAt: Date.now(),
+  };
+  try {
+    const serialized = JSON.stringify(payload);
+    try {
+      sessionStorage.setItem(KEYS.NAV_STATE, serialized);
+    } catch {
+      // ignore quota error
+    }
+    try {
+      localStorage.setItem(KEYS.NAV_STATE, serialized);
+    } catch {
+      // ignore quota error
+    }
+  } catch {
+    // ignore serialization error
+  }
+}
+
+export function buildNavHash(view: AppView, productId: string | null): string {
+  if (view === 'catalog') return '';
+  const params = new URLSearchParams();
+  params.set('v', view);
+  if ((view === 'detail' || view === 'checkout') && productId) {
+    params.set('p', productId);
+  }
+  return `#${params.toString()}`;
+}
+
+export function loadCheckoutDraft(): Partial<CheckoutDraft> {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(KEYS.CHECKOUT_DRAFT);
+  } catch {
+    // ignore
+  }
+  if (!raw) {
+    try {
+      raw = localStorage.getItem(KEYS.CHECKOUT_DRAFT);
+    } catch {
+      // ignore
+    }
+  }
+  return safeParse<Partial<CheckoutDraft>>(raw, {});
+}
+
+export function saveCheckoutDraft(draft: CheckoutDraft): void {
+  try {
+    const serialized = JSON.stringify(draft);
+    try {
+      sessionStorage.setItem(KEYS.CHECKOUT_DRAFT, serialized);
+    } catch {
+      // ignore
+    }
+    try {
+      localStorage.setItem(KEYS.CHECKOUT_DRAFT, serialized);
+    } catch {
+      // ignore
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearCheckoutDraft(): void {
+  try {
+    sessionStorage.removeItem(KEYS.CHECKOUT_DRAFT);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.removeItem(KEYS.CHECKOUT_DRAFT);
+  } catch {
+    // ignore
+  }
+}
+
+const VALID_ADMIN_TABS: AdminTabType[] = [
+  'orders',
+  'products',
+  'store',
+  'payments',
+  'backup',
+];
+
+export function loadAdminTab(): AdminTabType {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(KEYS.ADMIN_TAB);
+  } catch {
+    // ignore
+  }
+  if (!raw) {
+    try {
+      raw = localStorage.getItem(KEYS.ADMIN_TAB);
+    } catch {
+      // ignore
+    }
+  }
+  if (raw && VALID_ADMIN_TABS.includes(raw as AdminTabType)) {
+    return raw as AdminTabType;
+  }
+  return 'orders';
+}
+
+export function saveAdminTab(tab: AdminTabType): void {
+  try {
+    sessionStorage.setItem(KEYS.ADMIN_TAB, tab);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.setItem(KEYS.ADMIN_TAB, tab);
+  } catch {
+    // ignore
   }
 }
 

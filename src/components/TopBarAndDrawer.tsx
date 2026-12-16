@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   Lock,
   Menu,
@@ -17,6 +18,7 @@ interface TopBarAndDrawerProps {
   ordersCount: number;
   currentView: AppView;
   user: UserProfile | null;
+  isAdminAccount: boolean;
   adminUnlocked: boolean;
   drawerOpen: boolean;
   onSetDrawerOpen: (open: boolean) => void;
@@ -33,6 +35,7 @@ export function TopBarAndDrawer({
   ordersCount,
   currentView,
   user,
+  isAdminAccount,
   adminUnlocked,
   drawerOpen,
   onSetDrawerOpen,
@@ -42,6 +45,14 @@ export function TopBarAndDrawer({
   onRequestAdmin,
   onLockAdmin,
 }: TopBarAndDrawerProps) {
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onSetDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen, onSetDrawerOpen]);
   const handleNav = (view: AppView) => {
     onNavigate(view);
     onSetDrawerOpen(false);
@@ -136,7 +147,7 @@ export function TopBarAndDrawer({
             onClick={() => onSetDrawerOpen(false)}
           />
 
-          <aside className="relative z-10 w-[290px] max-w-[85vw] h-full bg-white shadow-2xl flex flex-col border-r border-slate-200">
+          <aside className="relative z-10 w-[290px] max-w-[85vw] h-full bg-white shadow-2xl flex flex-col border-r border-slate-200 motion-safe:animate-[drawerInLeft_220ms_cubic-bezier(0.16,1,0.3,1)]">
             <div className="px-4 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-violet-200 bg-violet-950 shrink-0">
@@ -214,49 +225,51 @@ export function TopBarAndDrawer({
                 <span>Profile</span>
               </button>
 
-              <div className="pt-3 mt-3 border-t border-slate-200 space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSetDrawerOpen(false);
-                    if (adminUnlocked) {
-                      onNavigate('admin');
-                    } else {
-                      onRequestAdmin();
-                    }
-                  }}
-                  className={`w-full min-h-[46px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium transition-colors ${
-                    currentView === 'admin'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    {adminUnlocked ? (
-                      <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                    ) : (
-                      <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-                    )}
-                    <span>Admin / Edit Mode</span>
-                  </span>
-                  <span className="text-[11px] opacity-75">
-                    {adminUnlocked ? 'Open' : 'Locked'}
-                  </span>
-                </button>
-
-                {adminUnlocked && (
+              {isAdminAccount && (
+                <div className="pt-3 mt-3 border-t border-slate-200 space-y-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      onLockAdmin();
                       onSetDrawerOpen(false);
+                      if (adminUnlocked) {
+                        onNavigate('admin');
+                      } else {
+                        onRequestAdmin();
+                      }
                     }}
-                    className="w-full min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 text-left"
+                    className={`w-full min-h-[46px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium transition-colors ${
+                      currentView === 'admin'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
+                    }`}
                   >
-                    Lock Admin Mode
+                    <span className="flex items-center gap-3">
+                      {adminUnlocked ? (
+                        <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                      ) : (
+                        <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                      )}
+                      <span>Admin / Edit Mode</span>
+                    </span>
+                    <span className="text-[11px] opacity-75">
+                      {adminUnlocked ? 'Open' : 'Locked'}
+                    </span>
                   </button>
-                )}
-              </div>
+
+                  {adminUnlocked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLockAdmin();
+                        onSetDrawerOpen(false);
+                      }}
+                      className="w-full min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 text-left"
+                    >
+                      Lock Admin Mode
+                    </button>
+                  )}
+                </div>
+              )}
             </nav>
 
             <div className="p-4 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 space-y-1.5">

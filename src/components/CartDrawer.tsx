@@ -1,5 +1,6 @@
+import { useEffect } from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { CartItem, Product } from '../types/store';
+import { CartItem, formatProductTypeLabel, Product } from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface CartDrawerProps {
@@ -21,6 +22,15 @@ export function CartDrawer({
   onRemoveItem,
   onCheckout,
 }: CartDrawerProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const resolvedItems = cart
@@ -51,7 +61,7 @@ export function CartDrawer({
         onClick={onClose}
       />
 
-      <aside className="relative z-10 w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-slate-200">
+      <aside className="relative z-10 w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-slate-200 motion-safe:animate-[drawerInRight_220ms_cubic-bezier(0.16,1,0.3,1)]">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 className="font-display font-bold text-lg text-slate-900">
@@ -90,17 +100,17 @@ export function CartDrawer({
                 key={product.id}
                 className="flex gap-3 p-3 rounded-xl border border-slate-200 bg-white"
               >
-                <div className="w-20 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                <div className="w-20 h-16 rounded-lg overflow-hidden bg-slate-50 border border-slate-100 shrink-0">
                   <ResilientImage
                     src={product.previewImage}
                     alt={product.title}
                     format={product.format}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[11px] font-mono text-slate-500">
-                    {product.format} · {product.fileSize}
+                    {formatProductTypeLabel(product.format)} · {product.fileSize}
                   </p>
                   <h3 className="font-display font-semibold text-sm text-slate-900 truncate">
                     {product.title}

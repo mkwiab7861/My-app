@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { Lock, ShieldCheck, X } from 'lucide-react';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
@@ -12,6 +12,15 @@ interface AuthModalProps {
 export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -43,7 +52,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
         onClick={onClose}
       />
 
-      <div className="relative z-10 w-full max-w-md bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-2xl">
+      <div className="relative z-10 w-full max-w-md bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-2xl motion-safe:animate-[modalIn_180ms_cubic-bezier(0.16,1,0.3,1)]">
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-display font-bold text-lg text-slate-900">
             Sign in with Google
@@ -108,6 +117,15 @@ export function PasscodeModal({
   const [error, setError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleGoogleAdminSignIn = async () => {
@@ -151,7 +169,7 @@ export function PasscodeModal({
         onClick={onClose}
       />
 
-      <div className="relative z-10 w-full max-w-sm bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-2xl">
+      <div className="relative z-10 w-full max-w-sm bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-2xl motion-safe:animate-[modalIn_180ms_cubic-bezier(0.16,1,0.3,1)]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">

@@ -22,6 +22,7 @@ import {
   PRESET_IMAGES,
 } from '../data/defaultStore';
 import {
+  formatProductTypeLabel,
   Order,
   OrderStatus,
   PaymentSettings,
@@ -34,7 +35,11 @@ import {
   compressProductImageForStorage,
   encodeQrImageForStorage,
 } from '../utils/qrDecoder';
-import { buildBackupPayload } from '../utils/storage';
+import {
+  buildBackupPayload,
+  loadAdminTab,
+  saveAdminTab,
+} from '../utils/storage';
 import { PaymentQrBox } from './PaymentQrBox';
 import { ResilientImage } from './ResilientImage';
 
@@ -66,7 +71,7 @@ const EMPTY_PRODUCT: Product = {
   brandPrefix: 'AWE',
   format: 'HTML',
   fileSize: '500 KB',
-  fileName: 'NEW_TOOL.html',
+  fileName: 'COLOR_PREDICTION_ANALYSIS.pdf',
   title: '',
   subtitle: 'Password ke liye DM karein',
   description: '',
@@ -109,8 +114,12 @@ export function AdminPanel({
   onImportBackup,
   onNotify,
 }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => loadAdminTab());
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    saveAdminTab(activeTab);
+  }, [activeTab]);
 
   const [storeDraft, setStoreDraft] = useState<StoreSettings>(storeSettings);
   const [paymentDraft, setPaymentDraft] =
@@ -270,6 +279,7 @@ export function AdminPanel({
     const slide3 = product.thumbnails?.[2] || '';
     setEditingProduct({
       ...product,
+      format: product.format === 'TOOL' ? 'PDF' : product.format,
       previewImage: slide1,
       downloadUrl: resolvedUrl,
       thumbnails: [
@@ -685,7 +695,7 @@ export function AdminPanel({
                     <option value="HTML">HTML</option>
                     <option value="APK">APK</option>
                     <option value="VIDEO">VIDEO</option>
-                    <option value="TOOL">TOOL</option>
+                    <option value="PDF">Analysis PDF (Color Prediction PDF)</option>
                   </select>
                 </div>
 
@@ -1018,7 +1028,7 @@ export function AdminPanel({
                             src={slideVal}
                             alt={`Slide ${slideIdx + 1}`}
                             format={editingProduct.format}
-                            className="w-full h-full object-cover"
+                            fillBackdrop
                           />
                         </div>
 
@@ -1218,7 +1228,7 @@ export function AdminPanel({
                     No products in your store right now
                   </p>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    All starter items are removed and will not return. Click &ldquo;Add New Product&rdquo; above to add your own APK, Video, or PDF tools.
+                    All starter items are removed and will not return. Click &ldquo;Add New Product&rdquo; above to add your own APK, Video, or Color Prediction PDF files.
                   </p>
                 </div>
               ) : (
@@ -1228,18 +1238,18 @@ export function AdminPanel({
                       key={p.id}
                       className="bg-white rounded-2xl border border-slate-200 p-4 flex gap-3.5 items-center"
                     >
-                      <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                      <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-50 border border-slate-100 shrink-0">
                         <ResilientImage
                           src={p.previewImage}
                           alt={p.title}
                           format={p.format}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
 
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-mono text-slate-500">
-                          {p.format} · {p.fileSize} ·{' '}
+                          {formatProductTypeLabel(p.format)} · {p.fileSize} ·{' '}
                           {p.isFree
                             ? 'FREE'
                             : `Rs ${p.pricePkr} / $${p.priceUsdt}`}

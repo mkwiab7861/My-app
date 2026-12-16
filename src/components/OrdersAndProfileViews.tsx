@@ -10,7 +10,13 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
-import { Order, OrderItem, StoreSettings, UserProfile } from '../types/store';
+import {
+  formatProductTypeLabel,
+  Order,
+  OrderItem,
+  StoreSettings,
+  UserProfile,
+} from '../types/store';
 
 interface OrdersViewProps {
   orders: Order[];
@@ -63,7 +69,7 @@ export function OrdersView({
             No orders submitted yet
           </h2>
           <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-            Browse the catalog to download free tools or purchase a paid package via NayaPay or USDT.
+            Browse the catalog to download free Analysis PDFs or purchase a paid package via NayaPay or USDT.
           </p>
           <button
             type="button"
@@ -149,7 +155,7 @@ export function OrdersView({
                           {item.title}
                         </p>
                         <p className="text-xs font-mono text-slate-500 truncate">
-                          {item.format} · {item.fileName} · {item.fileSize}
+                          {formatProductTypeLabel(item.format)} · {item.fileName} · {item.fileSize}
                         </p>
                       </div>
 
@@ -174,7 +180,7 @@ export function OrdersView({
                 {!isApproved && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
                     <span>
-                      Usually verified within 5–15 minutes. Admin can also approve inside Admin Mode.
+                      Usually verified within 5–15 minutes. Once approved, your download unlocks right here automatically.
                     </span>
                     <a
                       href={`${telegramHrefBase}?text=${encodeURIComponent(

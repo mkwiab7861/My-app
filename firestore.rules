@@ -90,7 +90,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.brandPrefix is string && data.brandPrefix.size() >= 1 && data.brandPrefix.size() <= 20 &&
-        data.format in ['HTML', 'APK', 'VIDEO', 'TOOL'] &&
+        data.format in ['HTML', 'APK', 'VIDEO', 'PDF', 'TOOL'] &&
         data.fileSize is string && data.fileSize.size() >= 1 && data.fileSize.size() <= 40 &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&

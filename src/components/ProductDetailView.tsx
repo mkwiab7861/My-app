@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgePercent,
@@ -13,7 +13,11 @@ import {
   Send,
   ShoppingCart,
 } from 'lucide-react';
-import { Product, StoreSettings } from '../types/store';
+import {
+  formatProductTypeLabel,
+  Product,
+  StoreSettings,
+} from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductDetailViewProps {
@@ -50,13 +54,43 @@ export function ProductDetailView({
   }, [product.previewImage, product.thumbnails]);
 
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [slideRatios, setSlideRatios] = useState<
+    Record<number, 'portrait' | 'square' | 'landscape'>
+  >({});
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     setActiveSlideIdx(0);
+    setSlideRatios({});
   }, [product.id, product.previewImage]);
 
   const safeIdx = activeSlideIdx < slides.length ? activeSlideIdx : 0;
-  const activeImage = slides[safeIdx] || product.previewImage;
+  const activeOrientation = slideRatios[safeIdx] || 'landscape';
+  const frameAspectClass =
+    activeOrientation === 'portrait'
+      ? 'aspect-[4/5] max-h-[520px]'
+      : activeOrientation === 'square'
+      ? 'aspect-square max-h-[460px]'
+      : 'aspect-[4/3] max-h-[440px]';
+
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (slides.length <= 1) return;
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+    if (slides.length <= 1 || touchStartX.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+    const delta = endX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(delta) > 32) {
+      setActiveSlideIdx((prev) =>
+        delta < 0
+          ? (prev + 1) % slides.length
+          : (prev - 1 + slides.length) % slides.length
+      );
+    }
+  };
 
   const toTelegramHref = (val: string) => {
     const trimmed = (val || '').trim();
@@ -83,17 +117,53 @@ export function ProductDetailView({
         {/* Left: Main Preview + Slide Controls + Thumbnails */}
         <div className="lg:col-span-6 space-y-3">
           <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
-            <div className="relative rounded-xl overflow-hidden bg-slate-100 aspect-[4/3]">
-              <ResilientImage
-                src={activeImage}
-                alt={product.title}
-                format={product.format}
-                fallbackTitle={product.title}
-                className="w-full h-full object-cover"
-              />
+            <div
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
+              className={`relative w-full rounded-xl overflow-hidden bg-slate-900/5 transition-[aspect-ratio] duration-300 ${frameAspectClass}`}
+            >
+              {slides.map((src, idx) => {
+                const isCurrent = idx === safeIdx;
+                const isPrev =
+                  slides.length > 1 &&
+                  idx === (safeIdx - 1 + slides.length) % slides.length;
+                const slideMotion = isCurrent
+                  ? 'opacity-100 translate-x-0 z-10'
+                  : isPrev
+                  ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
+                  : 'opacity-0 translate-x-full z-0 pointer-events-none';
+
+                return (
+                  <div
+                    key={`detail-slide-${idx}`}
+                    className={`absolute inset-0 transition-all duration-300 ease-out will-change-transform ${slideMotion}`}
+                  >
+                    <ResilientImage
+                      src={src}
+                      alt={`${product.title} slide ${idx + 1}`}
+                      format={product.format}
+                      fallbackTitle={product.title}
+                      fillBackdrop
+                      onImageLoad={(w, h) => {
+                        const orientation =
+                          h > w * 1.12
+                            ? 'portrait'
+                            : Math.abs(w - h) <= Math.max(w, h) * 0.14
+                            ? 'square'
+                            : 'landscape';
+                        setSlideRatios((prev) =>
+                          prev[idx] === orientation
+                            ? prev
+                            : { ...prev, [idx]: orientation }
+                        );
+                      }}
+                    />
+                  </div>
+                );
+              })}
               {(product.isFree || product.discountBadge) && (
                 <span
-                  className={`absolute top-3 left-3 px-2.5 py-1 rounded-md text-xs font-bold tracking-wide shadow-xs ${
+                  className={`absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md text-xs font-bold tracking-wide shadow-xs ${
                     product.isFree
                       ? 'bg-emerald-600 text-white'
                       : 'bg-orange-600 text-white'
@@ -113,7 +183,7 @@ export function ProductDetailView({
                       )
                     }
                     aria-label="Previous slide"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -123,11 +193,11 @@ export function ProductDetailView({
                       setActiveSlideIdx((safeIdx + 1) % slides.length)
                     }
                     aria-label="Next slide"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[11px] font-mono tabular-nums">
+                  <span className="absolute bottom-2.5 right-2.5 z-20 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[11px] font-mono tabular-nums">
                     {safeIdx + 1} / {slides.length}
                   </span>
                 </>
@@ -144,7 +214,7 @@ export function ProductDetailView({
                       type="button"
                       onClick={() => setActiveSlideIdx(idx)}
                       aria-label={`Preview slide ${idx + 1}`}
-                      className={`rounded-xl overflow-hidden aspect-[4/3] border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
+                      className={`rounded-xl overflow-hidden aspect-[4/3] bg-slate-50 border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
                         isSelected
                           ? 'border-violet-700 ring-2 ring-violet-700/20'
                           : 'border-slate-200 opacity-80 hover:opacity-100'
@@ -154,7 +224,7 @@ export function ProductDetailView({
                         src={thumb}
                         alt={`${product.title} slide ${idx + 1}`}
                         format={product.format}
-                        className="w-full h-full object-cover"
+                        fillBackdrop
                       />
                     </button>
                   );
@@ -168,7 +238,7 @@ export function ProductDetailView({
             <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">
               <p className="text-[11px] font-medium text-slate-500">Format</p>
               <p className="mt-0.5 text-sm font-display font-bold text-slate-900">
-                {product.format}
+                {formatProductTypeLabel(product.format)}
               </p>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">

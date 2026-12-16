@@ -44,7 +44,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "brandPrefix": { "type": "string", "minLength": 1, "maxLength": 20 },
-        "format": { "type": "string", "enum": ["HTML", "APK", "VIDEO", "TOOL"] },
+        "format": { "type": "string", "enum": ["HTML", "APK", "VIDEO", "PDF", "TOOL"] },
         "fileSize": { "type": "string", "minLength": 1, "maxLength": 40 },
         "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "title": { "type": "string", "minLength": 1, "maxLength": 140 },

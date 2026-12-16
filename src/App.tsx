@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -46,6 +46,7 @@ import {
   AppView,
   CartItem,
   CategoryFilter,
+  formatProductTypeLabel,
   Order,
   OrderItem,
   OrderStatus,
@@ -57,17 +58,24 @@ import {
   UserProfile,
 } from './types/store';
 import {
+  buildNavHash,
+  clearCheckoutDraft,
   loadAdminUnlocked,
   loadCart,
+  loadNavState,
+  parseHashNavState,
   saveAdminUnlocked,
   saveCart,
+  saveNavState,
   triggerFileDownload,
 } from './utils/storage';
 
 const CATEGORY_FILTERS: CategoryFilter[] = [
   'All Files',
   'APK Predictor',
-  'Trick Video',
+  'Trick Videos',
+  'Free Videos',
+  'Paid Videos',
   'PDF Learning',
 ];
 
@@ -113,17 +121,25 @@ export default function App() {
     loadAdminUnlocked()
   );
 
-  const [currentView, setCurrentView] = useState<AppView>('catalog');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(
-    null
+  const [initialNav] = useState(() => loadNavState());
+  const [currentView, setCurrentView] = useState<AppView>(
+    () => initialNav.currentView
   );
-  const [checkoutMode, setCheckoutMode] = useState<'cart' | 'buyNow'>('cart');
-  const [buyNowProduct, setBuyNowProduct] = useState<Product | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    () => initialNav.selectedProductId
+  );
+  const [checkoutMode, setCheckoutMode] = useState<'cart' | 'buyNow'>(
+    () => initialNav.checkoutMode
+  );
+  const [buyNowProduct, setBuyNowProduct] = useState<Product | null>(
+    () => initialNav.buyNowProduct
+  );
   const [submittingOrder, setSubmittingOrder] = useState(false);
 
-  const [activeCategory, setActiveCategory] =
-    useState<CategoryFilter>('All Files');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>(
+    () => initialNav.activeCategory
+  );
+  const [searchQuery, setSearchQuery] = useState(() => initialNav.searchQuery);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -131,6 +147,9 @@ export default function App() {
   const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<Error | null>(null);
+
+  const scrollRestoredRef = useRef(false);
+  const lastScrollSaveRef = useRef(0);
 
   if (syncError) {
     throw syncError;
@@ -153,6 +172,157 @@ export default function App() {
 
   useEffect(() => saveCart(cart), [cart]);
   useEffect(() => saveAdminUnlocked(adminUnlocked), [adminUnlocked]);
+
+  const compactProductSnapshot = (p: Product | null): Product | null => {
+    if (!p) return null;
+    return {
+      ...p,
+      previewImage: p.previewImage.startsWith('data:') ? '' : p.previewImage,
+      thumbnails: [],
+    };
+  };
+
+  useEffect(() => {
+    saveNavState({
+      currentView,
+      selectedProductId,
+      checkoutMode,
+      buyNowProduct: compactProductSnapshot(buyNowProduct),
+      activeCategory,
+      searchQuery,
+      scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+    });
+  }, [
+    currentView,
+    selectedProductId,
+    checkoutMode,
+    buyNowProduct,
+    activeCategory,
+    searchQuery,
+  ]);
+
+  // Flush exact page + scroll position when user switches to another app or backgrounds tab
+  useEffect(() => {
+    const flushState = () => {
+      saveNavState({
+        currentView,
+        selectedProductId,
+        checkoutMode,
+        buyNowProduct: compactProductSnapshot(buyNowProduct),
+        activeCategory,
+        searchQuery,
+        scrollY: window.scrollY,
+      });
+    };
+
+    const handleScroll = () => {
+      const now = Date.now();
+      if (now - lastScrollSaveRef.current > 350) {
+        lastScrollSaveRef.current = now;
+        flushState();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushState();
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('pagehide', flushState);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('pagehide', flushState);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [
+    currentView,
+    selectedProductId,
+    checkoutMode,
+    buyNowProduct,
+    activeCategory,
+    searchQuery,
+  ]);
+
+  // Sync URL hash and handle phone/browser Back button cleanly
+  useEffect(() => {
+    const targetHash = buildNavHash(currentView, selectedProductId);
+    const currentHash = window.location.hash || '';
+    if (currentHash !== targetHash) {
+      const nextUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
+      try {
+        window.history.replaceState(
+          { view: currentView, productId: selectedProductId },
+          '',
+          nextUrl
+        );
+      } catch {
+        // ignore history error
+      }
+    }
+  }, [currentView, selectedProductId]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseHashNavState();
+      setCurrentView(parsed.view || 'catalog');
+      if (parsed.productId !== undefined) {
+        setSelectedProductId(parsed.productId);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Restore scroll position once store data finishes loading after app switch / reload
+  useEffect(() => {
+    if (!storeHydrated || scrollRestoredRef.current) return;
+    scrollRestoredRef.current = true;
+    if (initialNav.scrollY > 0) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: initialNav.scrollY, behavior: 'auto' });
+      });
+    }
+  }, [storeHydrated, initialNav.scrollY]);
+
+  // Redirect away from admin only after auth resolves and user isn't admin
+  useEffect(() => {
+    if (!authReady) return;
+    if (currentView === 'admin' && (!isAdminAccount || !adminUnlocked)) {
+      setCurrentView('catalog');
+    }
+  }, [authReady, currentView, isAdminAccount, adminUnlocked]);
+
+  const navigateTo = (
+    view: AppView,
+    opts?: {
+      productId?: string | null;
+      scrollTop?: boolean;
+    }
+  ) => {
+    const nextProductId =
+      opts?.productId !== undefined ? opts.productId : selectedProductId;
+    if (opts?.productId !== undefined) {
+      setSelectedProductId(opts.productId);
+    }
+    setCurrentView(view);
+    const nextHash = buildNavHash(view, nextProductId);
+    const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    try {
+      window.history.pushState(
+        { view, productId: nextProductId },
+        '',
+        nextUrl
+      );
+    } catch {
+      // ignore history error
+    }
+    if (opts?.scrollTop !== false) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const isTransientNetworkError = (err: unknown): boolean => {
     const raw = err instanceof Error ? err.message : String(err || '');
@@ -264,17 +434,35 @@ export default function App() {
   }, [authReady, uid, isAdminAccount]);
 
   const selectedProduct = useMemo(
-    () => products.find((p) => p.id === selectedProductId) || null,
-    [products, selectedProductId]
+    () =>
+      products.find((p) => p.id === selectedProductId) ||
+      (buyNowProduct && buyNowProduct.id === selectedProductId
+        ? buyNowProduct
+        : null),
+    [products, selectedProductId, buyNowProduct]
   );
+
+  // If a restored product ID no longer exists after hydration, return smoothly to catalog
+  useEffect(() => {
+    if (storeHydrated && currentView === 'detail' && !selectedProduct) {
+      setCurrentView('catalog');
+    }
+  }, [storeHydrated, currentView, selectedProduct]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
       const matchesCategory =
         activeCategory === 'All Files' ||
         (activeCategory === 'APK Predictor' && product.format === 'APK') ||
-        (activeCategory === 'Trick Video' && product.format === 'VIDEO') ||
-        (activeCategory === 'PDF Learning' && product.format === 'TOOL');
+        (activeCategory === 'Trick Videos' && product.format === 'VIDEO') ||
+        (activeCategory === 'Free Videos' &&
+          product.format === 'VIDEO' &&
+          product.isFree) ||
+        (activeCategory === 'Paid Videos' &&
+          product.format === 'VIDEO' &&
+          !product.isFree) ||
+        (activeCategory === 'PDF Learning' &&
+          (product.format === 'PDF' || product.format === 'TOOL'));
 
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -282,7 +470,11 @@ export default function App() {
         product.title.toLowerCase().includes(q) ||
         product.subtitle.toLowerCase().includes(q) ||
         product.fileName.toLowerCase().includes(q) ||
-        product.format.toLowerCase().includes(q);
+        product.format.toLowerCase().includes(q) ||
+        formatProductTypeLabel(product.format).toLowerCase().includes(q) ||
+        (product.format === 'PDF' || product.format === 'TOOL'
+          ? 'color prediction pdf'.includes(q)
+          : false);
 
       return matchesCategory && matchesSearch;
     });
@@ -303,15 +495,17 @@ export default function App() {
 
   const checkoutItems: OrderItem[] = useMemo(() => {
     if (checkoutMode === 'buyNow' && buyNowProduct) {
+      const liveProduct =
+        products.find((prod) => prod.id === buyNowProduct.id) || buyNowProduct;
       return [
         {
-          productId: buyNowProduct.id,
-          title: buyNowProduct.title,
-          fileName: buyNowProduct.fileName,
-          format: buyNowProduct.format,
-          fileSize: buyNowProduct.fileSize,
-          pricePkr: buyNowProduct.pricePkr,
-          priceUsdt: buyNowProduct.priceUsdt,
+          productId: liveProduct.id,
+          title: liveProduct.title,
+          fileName: liveProduct.fileName,
+          format: liveProduct.format,
+          fileSize: liveProduct.fileSize,
+          pricePkr: liveProduct.pricePkr,
+          priceUsdt: liveProduct.priceUsdt,
           quantity: 1,
           downloadUrl: '',
         },
@@ -346,9 +540,7 @@ export default function App() {
   };
 
   const handleViewProduct = (product: Product) => {
-    setSelectedProductId(product.id);
-    setCurrentView('detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo('detail', { productId: product.id });
   };
 
   const handleDownloadFree = (product: Product) => {
@@ -390,15 +582,13 @@ export default function App() {
   const handleBuyNow = (product: Product) => {
     setBuyNowProduct(product);
     setCheckoutMode('buyNow');
-    setCurrentView('checkout');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo('checkout', { productId: product.id });
   };
 
   const handleCartCheckout = () => {
     setCartOpen(false);
     setCheckoutMode('cart');
-    setCurrentView('checkout');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo('checkout', { productId: null });
   };
 
   const handleSubmitOrder = async (payload: {
@@ -422,9 +612,9 @@ export default function App() {
       if (checkoutMode === 'cart') {
         setCart([]);
       }
+      clearCheckoutDraft();
       setBuyNowProduct(null);
-      setCurrentView('orders');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      navigateTo('orders');
       showToast(`Order ${orderId} submitted for verification`);
     } catch (err) {
       if (isTransientNetworkError(err)) {
@@ -612,12 +802,12 @@ export default function App() {
         ordersCount={userOrders.length}
         currentView={currentView}
         user={user}
+        isAdminAccount={isAdminAccount}
         adminUnlocked={adminUnlocked && isAdminAccount}
         drawerOpen={drawerOpen}
         onSetDrawerOpen={setDrawerOpen}
         onNavigate={(view) => {
-          setCurrentView(view);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigateTo(view);
         }}
         onOpenCart={() => setCartOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
@@ -632,6 +822,10 @@ export default function App() {
       />
 
       <main className="flex-1">
+        <div
+          key={currentView}
+          className="motion-safe:animate-[viewEnter_180ms_cubic-bezier(0.16,1,0.3,1)]"
+        >
         {/* CATALOG VIEW */}
         {currentView === 'catalog' && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
@@ -647,8 +841,10 @@ export default function App() {
                     </span>
                     <p className="text-xs sm:text-sm font-medium text-white leading-snug">
                       {storeSettings.liveOfferText ===
-                      'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now'
-                        ? 'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog'
+                        'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now' ||
+                      storeSettings.liveOfferText ===
+                        'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog'
+                        ? 'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog'
                         : storeSettings.liveOfferText}
                     </p>
                   </div>
@@ -664,28 +860,9 @@ export default function App() {
               >
                 {CATEGORY_FILTERS.map((cat) => {
                   const isActive = activeCategory === cat;
-                  const boardStyle =
-                    cat === 'APK Predictor'
-                      ? `bg-gradient-to-b from-emerald-600 to-emerald-700 text-white border-b-[3px] border-emerald-900 shadow-sm shadow-emerald-700/20 hover:from-emerald-500 hover:to-emerald-700 ${
-                          isActive
-                            ? 'ring-2 ring-offset-2 ring-emerald-600'
-                            : 'opacity-90 hover:opacity-100'
-                        }`
-                      : cat === 'Trick Video'
-                      ? `bg-gradient-to-b from-violet-600 to-violet-700 text-white border-b-[3px] border-violet-900 shadow-sm shadow-violet-700/20 hover:from-violet-500 hover:to-violet-700 ${
-                          isActive
-                            ? 'ring-2 ring-offset-2 ring-violet-600'
-                            : 'opacity-90 hover:opacity-100'
-                        }`
-                      : cat === 'PDF Learning'
-                      ? `bg-gradient-to-b from-red-600 to-red-700 text-white border-b-[3px] border-red-900 shadow-sm shadow-red-700/20 hover:from-red-500 hover:to-red-700 ${
-                          isActive
-                            ? 'ring-2 ring-offset-2 ring-red-600'
-                            : 'opacity-90 hover:opacity-100'
-                        }`
-                      : isActive
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50';
+                  const simpleStyle = isActive
+                    ? 'bg-slate-900 text-white border border-slate-900 shadow-xs'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900';
 
                   return (
                     <button
@@ -694,7 +871,7 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setActiveCategory(cat)}
-                      className={`min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 active:translate-y-[1px] transition-all ${boardStyle}`}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 active:scale-[0.98] transition-all ${simpleStyle}`}
                     >
                       {cat}
                     </button>
@@ -708,7 +885,7 @@ export default function App() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search APK, HTML, tools..."
+                  placeholder="Search APK, HTML, Analysis PDF..."
                   aria-label="Search digital files"
                   className="w-full min-h-[42px] pl-10 pr-9 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
                 />
@@ -741,14 +918,14 @@ export default function App() {
             </div>
 
             {!storeHydrated ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {[0, 1, 2].map((idx) => (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
+                {[0, 1, 2, 3].map((idx) => (
                   <div
                     key={idx}
-                    className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 animate-pulse"
+                    className="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5 animate-pulse"
                   >
-                    <div className="h-44 rounded-xl bg-slate-100" />
-                    <div className="h-4 w-2/3 rounded bg-slate-100" />
+                    <div className="aspect-[4/3] rounded-xl bg-slate-100" />
+                    <div className="h-3.5 w-2/3 rounded bg-slate-100" />
                     <div className="h-3 w-1/2 rounded bg-slate-100" />
                   </div>
                 ))}
@@ -782,11 +959,19 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
                 {filteredProducts.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    storeAvatarUrl={
+                      !storeSettings.avatarUrl ||
+                      storeSettings.avatarUrl.includes(
+                        'store_avatar_logo_1797327345079'
+                      )
+                        ? '/src/assets/images/expert_store_logo_1797351843141.jpg'
+                        : storeSettings.avatarUrl
+                    }
                     onViewProduct={handleViewProduct}
                     onDownloadFree={handleDownloadFree}
                     onAddToCart={handleAddToCart}
@@ -798,11 +983,20 @@ export default function App() {
         )}
 
         {/* PRODUCT DETAIL VIEW */}
+        {currentView === 'detail' && !storeHydrated && (
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 animate-pulse space-y-4">
+              <div className="h-6 w-40 bg-slate-100 rounded" />
+              <div className="aspect-[4/3] max-w-md bg-slate-100 rounded-xl" />
+              <div className="h-5 w-2/3 bg-slate-100 rounded" />
+            </div>
+          </section>
+        )}
         {currentView === 'detail' && selectedProduct && (
           <ProductDetailView
             product={selectedProduct}
             storeSettings={storeSettings}
-            onBack={() => setCurrentView('catalog')}
+            onBack={() => navigateTo('catalog')}
             onBuyNow={handleBuyNow}
             onAddToCart={handleAddToCart}
             onDownloadFree={handleDownloadFree}
@@ -811,23 +1005,32 @@ export default function App() {
         )}
 
         {/* CHECKOUT VIEW */}
-        {currentView === 'checkout' && (
-          <CheckoutView
-            items={checkoutItems}
-            paymentSettings={paymentSettings}
-            user={user}
-            submitting={submittingOrder}
-            onBack={() =>
-              setCurrentView(
-                checkoutMode === 'buyNow' && selectedProduct
-                  ? 'detail'
-                  : 'catalog'
-              )
-            }
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onCopyText={handleCopyText}
-            onSubmitOrder={handleSubmitOrder}
-          />
+        {currentView === 'checkout' && !storeHydrated && checkoutItems.length === 0 ? (
+          <section className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 animate-pulse space-y-4">
+              <div className="h-6 w-48 bg-slate-100 rounded" />
+              <div className="h-44 bg-slate-100 rounded-xl" />
+            </div>
+          </section>
+        ) : (
+          currentView === 'checkout' && (
+            <CheckoutView
+              items={checkoutItems}
+              paymentSettings={paymentSettings}
+              user={user}
+              submitting={submittingOrder}
+              onBack={() =>
+                navigateTo(
+                  checkoutMode === 'buyNow' && selectedProduct
+                    ? 'detail'
+                    : 'catalog'
+                )
+              }
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onCopyText={handleCopyText}
+              onSubmitOrder={handleSubmitOrder}
+            />
+          )
         )}
 
         {/* MY ORDERS VIEW */}
@@ -835,7 +1038,7 @@ export default function App() {
           <OrdersView
             orders={userOrders}
             storeSettings={storeSettings}
-            onBackToCatalog={() => setCurrentView('catalog')}
+            onBackToCatalog={() => navigateTo('catalog')}
             onDownloadItem={(item) => {
               triggerFileDownload(item.fileName, item.downloadUrl, item.title);
               showToast(`Downloading ${item.fileName}`);
@@ -848,7 +1051,7 @@ export default function App() {
           <ProfileView
             user={user}
             orders={userOrders}
-            onBackToCatalog={() => setCurrentView('catalog')}
+            onBackToCatalog={() => navigateTo('catalog')}
             onOpenAuth={() => setAuthModalOpen(true)}
             onUpdateProfile={async (name, contact) => {
               if (!user) return;
@@ -857,11 +1060,19 @@ export default function App() {
               showToast('Profile updated');
             }}
             onSignOut={handleSignOut}
-            onGoToOrders={() => setCurrentView('orders')}
+            onGoToOrders={() => navigateTo('orders')}
           />
         )}
 
         {/* ADMIN PANEL VIEW */}
+        {currentView === 'admin' && !authReady && (
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 animate-pulse space-y-4">
+              <div className="h-6 w-44 bg-slate-100 rounded" />
+              <div className="h-40 bg-slate-100 rounded-xl" />
+            </div>
+          </section>
+        )}
         {currentView === 'admin' && adminUnlocked && isAdminAccount && (
           <AdminPanel
             storeSettings={storeSettings}
@@ -870,10 +1081,10 @@ export default function App() {
             orders={orders}
             adminDeliverables={adminDeliverables}
             isCloudSeeded={isCloudSeeded}
-            onBackToCatalog={() => setCurrentView('catalog')}
+            onBackToCatalog={() => navigateTo('catalog')}
             onLockAdmin={() => {
               setAdminUnlocked(false);
-              setCurrentView('catalog');
+              navigateTo('catalog');
               showToast('Admin Mode locked');
             }}
             onSaveStoreSettings={handleSaveStoreSettings}
@@ -888,6 +1099,7 @@ export default function App() {
             onNotify={showToast}
           />
         )}
+        </div>
       </main>
 
       <footer className="mt-10 border-t border-slate-200 bg-white">
@@ -898,22 +1110,24 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
-              onClick={() => setCurrentView('orders')}
+              onClick={() => navigateTo('orders')}
               className="hover:text-slate-900 transition-colors"
             >
               My Orders
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                adminUnlocked && isAdminAccount
-                  ? setCurrentView('admin')
-                  : setPasscodeModalOpen(true)
-              }
-              className="hover:text-slate-900 transition-colors"
-            >
-              {adminUnlocked && isAdminAccount ? 'Admin Panel' : 'Admin Login'}
-            </button>
+            {isAdminAccount && (
+              <button
+                type="button"
+                onClick={() =>
+                  adminUnlocked
+                    ? navigateTo('admin')
+                    : setPasscodeModalOpen(true)
+                }
+                className="hover:text-slate-900 transition-colors"
+              >
+                {adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
+              </button>
+            )}
             <span>Support: {storeSettings.supportTelegram}</span>
           </div>
         </div>
@@ -935,25 +1149,27 @@ export default function App() {
         onSuccess={() => showToast('Signed in with Google')}
       />
 
-      <PasscodeModal
-        open={passcodeModalOpen}
-        expectedPasscode={storeSettings.adminPasscode}
-        currentEmail={firebaseEmail}
-        isAdminAccount={isAdminAccount}
-        onClose={() => setPasscodeModalOpen(false)}
-        onSuccess={() => {
-          setAdminUnlocked(true);
-          setPasscodeModalOpen(false);
-          setCurrentView('admin');
-          showToast('Admin / Edit Mode unlocked');
-        }}
-      />
+      {isAdminAccount && (
+        <PasscodeModal
+          open={passcodeModalOpen}
+          expectedPasscode={storeSettings.adminPasscode}
+          currentEmail={firebaseEmail}
+          isAdminAccount={isAdminAccount}
+          onClose={() => setPasscodeModalOpen(false)}
+          onSuccess={() => {
+            setAdminUnlocked(true);
+            setPasscodeModalOpen(false);
+            navigateTo('admin');
+            showToast('Admin / Edit Mode unlocked');
+          }}
+        />
+      )}
 
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 max-w-[90vw]"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 max-w-[90vw] motion-safe:animate-[toastIn_180ms_cubic-bezier(0.16,1,0.3,1)]"
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="truncate">{toastMessage}</span>
