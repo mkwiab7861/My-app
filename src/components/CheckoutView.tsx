@@ -385,13 +385,13 @@ export function CheckoutView({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Telegram ID or Contact
+                  Telegram ID
                 </label>
                 <input
                   type="text"
                   value={buyerContact}
                   onChange={(e) => setBuyerContact(e.target.value)}
-                  placeholder="e.g. @username or 03001234567"
+                  placeholder="e.g. @username"
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
                   required
                 />

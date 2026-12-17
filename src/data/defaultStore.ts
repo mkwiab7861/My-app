@@ -6,7 +6,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   liveOfferEnabled: true,
   liveOfferText:
     'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog',
-  supportPhone: '+92 300 1234567',
+  supportPhone: '',
   supportTelegram: '@AsifWingoExpert',
   supportTelegramSupport: '@AsifWingoSupport',
   adminPasscode: '1234',

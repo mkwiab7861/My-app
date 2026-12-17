@@ -371,7 +371,7 @@ export function ProfileView({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Telegram ID or Contact
+                  Telegram ID
                 </label>
                 <input
                   type="text"

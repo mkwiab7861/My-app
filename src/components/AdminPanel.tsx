@@ -169,7 +169,10 @@ export function AdminPanel({
     e.preventDefault();
     setSaving(true);
     try {
-      await onSaveStoreSettings(storeDraft);
+      await onSaveStoreSettings({
+        ...storeDraft,
+        supportPhone: '',
+      });
     } finally {
       setSaving(false);
     }
@@ -1528,21 +1531,7 @@ export function AdminPanel({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Support Phone
-              </label>
-              <input
-                type="text"
-                value={storeDraft.supportPhone}
-                onChange={(e) =>
-                  setStoreDraft({ ...storeDraft, supportPhone: e.target.value })
-                }
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
-              />
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Telegram Contact

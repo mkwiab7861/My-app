@@ -1086,7 +1086,6 @@ export default function App() {
             onBuyNow={handleBuyNow}
             onAddToCart={handleAddToCart}
             onDownloadFree={handleDownloadFree}
-            onCopyText={handleCopyText}
           />
         )}
 

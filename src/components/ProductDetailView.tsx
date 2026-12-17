@@ -10,7 +10,6 @@ import {
   FileText,
   Headphones,
   Info,
-  Phone,
   Send,
   ShoppingCart,
 } from 'lucide-react';
@@ -28,7 +27,6 @@ interface ProductDetailViewProps {
   onBuyNow: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onDownloadFree: (product: Product) => void;
-  onCopyText: (text: string, label: string) => void;
 }
 
 export function ProductDetailView({
@@ -38,7 +36,6 @@ export function ProductDetailView({
   onBuyNow,
   onAddToCart,
   onDownloadFree,
-  onCopyText,
 }: ProductDetailViewProps) {
   const slides = useMemo(() => {
     const raw = [
@@ -450,7 +447,7 @@ export function ProductDetailView({
               Need help with installation, file password, or fast TID verification? Reach out directly:
             </p>
 
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
               <a
                 href={telegramContactHref}
                 target="_blank"
@@ -476,16 +473,6 @@ export function ProductDetailView({
                   )
                 </span>
               </a>
-              <button
-                type="button"
-                onClick={() =>
-                  onCopyText(storeSettings.supportPhone, 'Support Phone')
-                }
-                className="min-h-[44px] px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <Phone className="w-4 h-4 shrink-0" />
-                <span className="truncate">{storeSettings.supportPhone}</span>
-              </button>
             </div>
           </div>
         </div>

@@ -227,14 +227,14 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
           {mode === 'signup' && (
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Telegram ID or Phone{' '}
+                Telegram ID{' '}
                 <span className="text-slate-400 font-normal">(optional)</span>
               </label>
               <input
                 type="text"
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
-                placeholder="e.g. @bilal786 or 03001234567"
+                placeholder="e.g. @bilal786"
                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
               />
             </div>
