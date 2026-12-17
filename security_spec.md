@@ -1,11 +1,11 @@
-# Security Specification — Asif Wingo Expert Store
+# Security Specification — Expert Store
 
 ## 1. Data Invariants
 1. Paid product download URLs are isolated in `/product_deliverables/{productId}` and are never readable by non-admin clients; they are copied into `/orders/{orderId}.items` only when an Admin verifies and approves the order.
-2. Customers can only create orders for themselves (`userId == request.auth.uid`) with initial `status == 'Pending Verification'` and verified Google email (`email_verified == true`).
-3. Customers can only read or list their own orders (`resource.data.userId == request.auth.uid`).
+2. Customers (signed-in members with `v_` vault IDs, guest buyers with `g_` device IDs, or verified Firebase accounts) can only create orders with initial `status == 'Pending Verification'`, empty initial `downloadUrl`, and unguessable `ORD-XXXXXX-hhhhhhhh` IDs.
+3. Blanket `list` queries on `/orders` are restricted to Admin (`isAdmin()`) or signed-in `request.auth.uid == resource.data.userId`; member vaults and guest buyers only read exact unguessable order IDs saved to their account/device.
 4. Customers cannot approve their own orders, modify prices/store settings/payment accounts, or inject shadow fields (`isAdmin`, `role`).
-5. User profiles in `/users/{userId}` are strictly isolated to the owning user (`request.auth.uid == userId`) or `isAdmin()`, preventing PII scraping.
+5. User profiles in `/users/{userId}` are strictly isolated to the owning vault/user or `isAdmin()`, preventing PII scraping.
 
 ## 2. Dirty Dozen Payloads (Must All Return PERMISSION_DENIED)
 1. Unauthenticated write to `/store/settings`.

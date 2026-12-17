@@ -32,6 +32,8 @@ import {
 } from '../types/store';
 
 const MEMBER_SESSION_KEY = 'awe_member_session_v2';
+const GUEST_ID_KEY = 'awe_guest_id_v1';
+const GUEST_ORDERS_KEY = 'awe_guest_orders_v1';
 const RESERVED_USERNAMES = new Set([
   'admin',
   'owner',
@@ -56,6 +58,10 @@ export function isReservedUsername(username: string): boolean {
 
 export function isVaultUserId(uid: string | undefined | null): boolean {
   return Boolean(uid && /^v_[a-f0-9]{36}$/.test(uid));
+}
+
+export function isGuestUserId(uid: string | undefined | null): boolean {
+  return Boolean(uid && /^g_[a-f0-9]{36}$/.test(uid));
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -562,6 +568,150 @@ export function subscribeMemberOrders(
   };
 }
 
+export function getOrCreateGuestId(): string {
+  let existing = '';
+  try {
+    existing = localStorage.getItem(GUEST_ID_KEY) || '';
+  } catch {
+    // ignore storage errors
+  }
+  if (!isGuestUserId(existing)) {
+    try {
+      existing = sessionStorage.getItem(GUEST_ID_KEY) || '';
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (isGuestUserId(existing)) return existing;
+
+  const created = `g_${randomHex(18)}`;
+  try {
+    localStorage.setItem(GUEST_ID_KEY, created);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    sessionStorage.setItem(GUEST_ID_KEY, created);
+  } catch {
+    // ignore storage errors
+  }
+  return created;
+}
+
+export function loadSavedGuestOrders(): Order[] {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(GUEST_ORDERS_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  if (!raw) {
+    try {
+      raw = sessionStorage.getItem(GUEST_ORDERS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as Order[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((o) => o && typeof o.id === 'string' && Array.isArray(o.items))
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestOrdersLocally(orders: Order[]): void {
+  const sorted = [...orders]
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    )
+    .slice(0, 50);
+  const serialized = JSON.stringify(sorted);
+  try {
+    localStorage.setItem(GUEST_ORDERS_KEY, serialized);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    sessionStorage.setItem(GUEST_ORDERS_KEY, serialized);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function addGuestOrderLocally(order: Order): Order[] {
+  const existing = loadSavedGuestOrders().filter((o) => o.id !== order.id);
+  const next = [order, ...existing];
+  saveGuestOrdersLocally(next);
+  return next;
+}
+
+export function subscribeGuestOrders(
+  orderIds: string[],
+  onOrders: (orders: Order[]) => void,
+  onSyncError: (err: Error) => void
+): () => void {
+  const cached = loadSavedGuestOrders();
+  const ordersMap = new Map<string, Order>();
+  cached.forEach((o) => ordersMap.set(o.id, o));
+
+  const validIds = Array.from(
+    new Set(
+      orderIds.filter((id) => /^ORD-[0-9]{6}-[a-f0-9]{8}$/.test(id))
+    )
+  ).slice(0, 50);
+
+  const emitSorted = () => {
+    const list = Array.from(ordersMap.values()).sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    saveGuestOrdersLocally(list);
+    onOrders(list);
+  };
+
+  if (validIds.length === 0) {
+    return () => undefined;
+  }
+
+  const unsubs: Array<() => void> = [];
+  for (const orderId of validIds) {
+    const unsub = onSnapshot(
+      doc(db, 'orders', orderId),
+      (snap) => {
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            ordersMap.delete(orderId);
+            emitSorted();
+          }
+          return;
+        }
+        ordersMap.set(orderId, mapOrderDoc(snap.id, snap.data()));
+        emitSorted();
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('unavailable') || msg.includes('offline')) {
+          onSyncError(err);
+        }
+      }
+    );
+    unsubs.push(unsub);
+  }
+
+  return () => {
+    unsubs.forEach((u) => u());
+  };
+}
+
 export async function fetchAdminDeliverables(): Promise<
   Record<string, string>
 > {
@@ -1019,10 +1169,10 @@ export async function createOrderInFirestore(
   }
 ): Promise<string> {
   const isVault = isVaultUserId(uid);
+  const isGuest = isGuestUserId(uid);
   const sixDigit = Math.floor(100000 + Math.random() * 900000);
-  const orderId = isVault
-    ? `ORD-${sixDigit}-${randomHex(4)}`
-    : `ORD-${sixDigit}`;
+  const orderId =
+    isVault || isGuest ? `ORD-${sixDigit}-${randomHex(4)}` : `ORD-${sixDigit}`;
   const path = `orders/${orderId}`;
 
   try {

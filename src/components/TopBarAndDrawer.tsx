@@ -58,17 +58,39 @@ export function TopBarAndDrawer({
     onSetDrawerOpen(false);
   };
 
+  const rawName = (storeSettings.storeName || '').trim();
   const displayStoreName =
-    !storeSettings.storeName ||
-    storeSettings.storeName === 'Asif Wingo Expert Store'
-      ? 'Expert Store'
-      : storeSettings.storeName;
+    !rawName || /asif\s*wingo/i.test(rawName) ? 'Expert Store' : rawName;
 
+  const rawAvatar = (storeSettings.avatarUrl || '').trim();
   const displayAvatarUrl =
-    !storeSettings.avatarUrl ||
-    storeSettings.avatarUrl.includes('store_avatar_logo_1797327345079')
-      ? '/src/assets/images/expert_store_logo_1797351843141.jpg'
-      : storeSettings.avatarUrl;
+    !rawAvatar ||
+    rawAvatar.includes('store_avatar_logo_1797327345079') ||
+    rawAvatar.includes('expert_store_logo_1797351843141')
+      ? '/src/assets/images/expert_store_logo_badge_1797475663509.jpg'
+      : rawAvatar;
+
+  const renderBrandWordmark = (sizeClass: string) => {
+    if (displayStoreName.toLowerCase() === 'expert store') {
+      return (
+        <span
+          className={`font-display font-extrabold tracking-[-0.025em] leading-none whitespace-nowrap truncate ${sizeClass}`}
+        >
+          <span className="text-slate-950">Expert</span>{' '}
+          <span className="bg-gradient-to-r from-violet-700 via-indigo-700 to-amber-600 bg-clip-text text-transparent">
+            Store
+          </span>
+        </span>
+      );
+    }
+    return (
+      <span
+        className={`font-display font-extrabold tracking-[-0.02em] leading-none bg-gradient-to-r from-slate-950 via-violet-800 to-indigo-700 bg-clip-text text-transparent whitespace-nowrap truncate ${sizeClass}`}
+      >
+        {displayStoreName}
+      </span>
+    );
+  };
 
   const logoTapCountRef = useRef(0);
   const logoTapTimerRef = useRef<number | null>(null);
@@ -107,19 +129,19 @@ export function TopBarAndDrawer({
             <button
               type="button"
               onClick={handleBrandTap}
-              className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-violet-600 rounded-lg py-1"
+              className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-violet-600 rounded-xl py-1 pr-1 group"
             >
-              <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-violet-200 bg-violet-950 shadow-xs shrink-0">
-                <ResilientImage
-                  src={displayAvatarUrl}
-                  alt={displayStoreName}
-                  className="w-full h-full object-cover"
-                  fallbackTitle="ES"
-                />
+              <div className="w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-br from-amber-300 via-violet-500 to-indigo-700 shadow-sm shrink-0 group-hover:scale-[1.03] transition-transform">
+                <div className="w-full h-full rounded-full overflow-hidden bg-[#120C2C]">
+                  <ResilientImage
+                    src={displayAvatarUrl}
+                    alt={displayStoreName}
+                    className="w-full h-full object-cover"
+                    fallbackTitle="ES"
+                  />
+                </div>
               </div>
-              <span className="font-display font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-violet-800 via-purple-700 to-indigo-700 bg-clip-text text-transparent truncate">
-                {displayStoreName}
-              </span>
+              {renderBrandWordmark('text-[17px] sm:text-[20px]')}
             </button>
           </div>
 
@@ -168,20 +190,20 @@ export function TopBarAndDrawer({
 
           <aside className="relative z-10 w-[290px] max-w-[85vw] h-full bg-white shadow-2xl flex flex-col border-r border-slate-200 motion-safe:animate-[drawerInLeft_220ms_cubic-bezier(0.16,1,0.3,1)]">
             <div className="px-4 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-violet-200 bg-violet-950 shrink-0">
-                  <ResilientImage
-                    src={displayAvatarUrl}
-                    alt={displayStoreName}
-                    className="w-full h-full object-cover"
-                    fallbackTitle="ES"
-                  />
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-full p-[1.5px] bg-gradient-to-br from-amber-300 via-violet-500 to-indigo-700 shadow-sm shrink-0">
+                  <div className="w-full h-full rounded-full overflow-hidden bg-[#120C2C]">
+                    <ResilientImage
+                      src={displayAvatarUrl}
+                      alt={displayStoreName}
+                      className="w-full h-full object-cover"
+                      fallbackTitle="ES"
+                    />
+                  </div>
                 </div>
                 <div className="min-w-0">
-                  <p className="font-display font-extrabold text-sm bg-gradient-to-r from-violet-800 via-purple-700 to-indigo-700 bg-clip-text text-transparent truncate">
-                    {displayStoreName}
-                  </p>
-                  <p className="text-xs text-slate-500 truncate">
+                  {renderBrandWordmark('text-[16px] block')}
+                  <p className="text-xs text-slate-500 truncate mt-0.5">
                     {user
                       ? user.username
                         ? `@${user.username}`

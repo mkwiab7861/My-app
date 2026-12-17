@@ -122,13 +122,9 @@ export function CheckoutView({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      onOpenAuth();
-      return;
-    }
     if (!buyerName.trim() || !buyerContact.trim() || !transactionId.trim()) {
       setErrorMsg(
-        'Please fill in your Name, Telegram ID/Contact, and Transaction ID.'
+        'Please fill in your Name, Telegram ID, and Transaction ID.'
       );
       return;
     }
@@ -187,9 +183,9 @@ export function CheckoutView({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="min-h-[42px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold self-start sm:self-auto"
+            className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold self-start sm:self-auto"
           >
-            Create Account / Sign In
+            Optional: Sign In / Create Account
           </button>
         )}
       </div>
@@ -428,27 +424,22 @@ export function CheckoutView({
               </div>
             </div>
 
-            {user ? (
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  {submitting
-                    ? 'Submitting Order...'
-                    : 'Submit Order for Verification'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="w-full min-h-[48px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
-              >
-                <span>Create Account / Sign In &amp; Submit Order</span>
-              </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {submitting
+                  ? 'Submitting Order...'
+                  : 'Submit Order for Verification'}
+              </span>
+            </button>
+            {!user && (
+              <p className="text-[11px] text-slate-500 text-center">
+                No login required — your order is saved automatically in <strong>My Orders</strong> on this device.
+              </p>
             )}
           </form>
         </div>

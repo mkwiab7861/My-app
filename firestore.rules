@@ -163,6 +163,10 @@ service cloud.firestore {
       return id is string && id.matches('^v_[a-f0-9]{36}$');
     }
 
+    function isGuestId(id) {
+      return id is string && id.matches('^g_[a-f0-9]{36}$');
+    }
+
     function isValidMemberHandle(data) {
       return data.keys().hasAll(['username', 'salt', 'createdAt']) &&
         data.keys().hasOnly(['username', 'salt', 'createdAt']) &&
@@ -223,7 +227,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(productId);
     }
 
-    // Customer orders (unguessable member order IDs + strict admin approval)
+    // Customer orders (unguessable member & guest order IDs + strict admin approval)
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (
         isAdmin() ||
@@ -236,12 +240,16 @@ service cloud.firestore {
         incoming().paymentMethod in ['NayaPay', 'USDT'] &&
         incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
-        exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+        (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&
         (
-          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          (isSignedIn() && incoming().userId == request.auth.uid &&
+            exists(/databases/$(database)/documents/users/$(incoming().userId))) ||
           (isVaultId(incoming().userId) &&
             orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$') &&
-            existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/order_refs/$(orderId)))
+            exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+            existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/order_refs/$(orderId))) ||
+          (isGuestId(incoming().userId) &&
+            orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$'))
         );
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == existing().id &&

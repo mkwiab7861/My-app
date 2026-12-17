@@ -9,8 +9,6 @@ export type CategoryFilter =
   | 'All Files'
   | 'APK Predictor'
   | 'Trick Videos'
-  | 'Free Videos'
-  | 'Paid Videos'
   | 'PDF Learning';
 
 export type PaymentMethod = 'NayaPay' | 'USDT';

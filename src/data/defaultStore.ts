@@ -2,7 +2,7 @@ import { PaymentSettings, Product, StoreSettings } from '../types/store';
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   storeName: 'Expert Store',
-  avatarUrl: '/src/assets/images/expert_store_logo_1797351843141.jpg',
+  avatarUrl: '/src/assets/images/expert_store_logo_badge_1797475663509.jpg',
   liveOfferEnabled: true,
   liveOfferText:
     'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog',

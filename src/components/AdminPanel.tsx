@@ -392,7 +392,7 @@ export function AdminPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `asif-wingo-store-backup-${new Date()
+    a.download = `expert-store-backup-${new Date()
       .toISOString()
       .slice(0, 10)}.json`;
     document.body.appendChild(a);
@@ -575,11 +575,15 @@ export function AdminPanel({
                         <span className="font-bold text-slate-900">
                           {order.id}
                         </span>
-                        {member?.username && (
+                        {member?.username ? (
                           <span className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 font-semibold">
                             @{member.username}
                           </span>
-                        )}
+                        ) : order.userId.startsWith('g_') ? (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                            Guest Buyer
+                          </span>
+                        ) : null}
                         <span>·</span>
                         <span>
                           {new Date(order.createdAt).toLocaleString()}

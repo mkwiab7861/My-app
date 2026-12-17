@@ -21,6 +21,7 @@ import {
 interface OrdersViewProps {
   orders: Order[];
   storeSettings: StoreSettings;
+  isGuest?: boolean;
   onBackToCatalog: () => void;
   onDownloadItem: (item: OrderItem) => void;
 }
@@ -28,6 +29,7 @@ interface OrdersViewProps {
 export function OrdersView({
   orders,
   storeSettings,
+  isGuest,
   onBackToCatalog,
   onDownloadItem,
 }: OrdersViewProps) {
@@ -51,13 +53,20 @@ export function OrdersView({
         <span>Back to Catalog</span>
       </button>
 
-      <div className="mb-6">
-        <h1 className="font-display font-bold text-2xl text-slate-900">
-          My Orders
-        </h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Track payment verification and download your verified digital files.
-        </p>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="font-display font-bold text-2xl text-slate-900">
+            My Orders
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Track payment verification and download your verified digital files.
+          </p>
+        </div>
+        {isGuest && orders.length > 0 && (
+          <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+            Saved on this device · Live status updates
+          </span>
+        )}
       </div>
 
       {orders.length === 0 ? (

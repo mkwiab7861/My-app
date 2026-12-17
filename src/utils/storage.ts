@@ -158,8 +158,6 @@ const VALID_CATEGORIES: CategoryFilter[] = [
   'All Files',
   'APK Predictor',
   'Trick Videos',
-  'Free Videos',
-  'Paid Videos',
   'PDF Learning',
 ];
 
@@ -428,11 +426,11 @@ export function triggerFileDownload(
   <div class="card">
     <h1>${title}</h1>
     <p>Package file: <strong>${fileName}</strong></p>
-    <p>Downloaded from Asif Wingo Expert Store. Replace this file URL in Admin Mode with your hosted direct link anytime.</p>
+    <p>Downloaded from Expert Store. Replace this file URL in Admin Mode with your hosted direct link anytime.</p>
   </div>
 </body>
 </html>`
-    : `Asif Wingo Expert Store — Verified Package\nProduct: ${title}\nFile: ${fileName}\nDownloaded: ${new Date().toLocaleString()}\n\nTip: Update the download URL in Admin Mode to link directly to your hosted APK, ZIP, or MP4 file.`;
+    : `Expert Store — Verified Package\nProduct: ${title}\nFile: ${fileName}\nDownloaded: ${new Date().toLocaleString()}\n\nTip: Update the download URL in Admin Mode to link directly to your hosted APK, ZIP, or MP4 file.`;
 
   const blob = new Blob([content], {
     type: isHtml ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8',

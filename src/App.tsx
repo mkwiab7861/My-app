@@ -27,12 +27,15 @@ import {
 } from './data/defaultStore';
 import { ADMIN_EMAIL, auth } from './firebase';
 import {
+  addGuestOrderLocally,
   clearAllProductsFromFirestore,
   clearMemberSession,
   createOrderInFirestore,
   deleteOrderFromFirestore,
   deleteProductFromFirestore,
   fetchAdminDeliverables,
+  getOrCreateGuestId,
+  loadSavedGuestOrders,
   loadSavedMemberSession,
   refreshMemberProfile,
   saveMemberSession,
@@ -40,6 +43,7 @@ import {
   saveProductToFirestore,
   saveStoreSettingsToFirestore,
   seedDefaultStoreToFirestore,
+  subscribeGuestOrders,
   subscribeMembers,
   subscribeOrders,
   subscribePublicStore,
@@ -79,8 +83,6 @@ const CATEGORY_FILTERS: CategoryFilter[] = [
   'All Files',
   'APK Predictor',
   'Trick Videos',
-  'Free Videos',
-  'Paid Videos',
   'PDF Learning',
 ];
 
@@ -99,6 +101,9 @@ export default function App() {
     'loading' | 'exists' | 'missing'
   >('loading');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [guestOrders, setGuestOrders] = useState<Order[]>(() =>
+    loadSavedGuestOrders()
+  );
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [adminDeliverables, setAdminDeliverables] = useState<
     Record<string, string>
@@ -462,8 +467,30 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 3. Authenticated orders live subscription + admin deliverables & members
+  // 3. Authenticated orders + saved guest orders live sync & admin deliverables/members
   const uid = user?.id;
+  const guestOrderIdsKey = useMemo(
+    () => guestOrders.map((o) => o.id).join(','),
+    [guestOrders]
+  );
+
+  useEffect(() => {
+    if (uid || !guestOrderIdsKey) return;
+    const ids = guestOrderIdsKey.split(',').filter(Boolean);
+    const unsubGuest = subscribeGuestOrders(
+      ids,
+      (liveGuestOrders) => setGuestOrders(liveGuestOrders),
+      (err) => {
+        if (isTransientNetworkError(err)) {
+          showToast('Connection interrupted — reconnecting...');
+        } else {
+          setSyncError(err);
+        }
+      }
+    );
+    return unsubGuest;
+  }, [uid, guestOrderIdsKey]);
+
   useEffect(() => {
     if (!authReady || !uid) {
       setOrders([]);
@@ -536,12 +563,6 @@ export default function App() {
         activeCategory === 'All Files' ||
         (activeCategory === 'APK Predictor' && product.format === 'APK') ||
         (activeCategory === 'Trick Videos' && product.format === 'VIDEO') ||
-        (activeCategory === 'Free Videos' &&
-          product.format === 'VIDEO' &&
-          product.isFree) ||
-        (activeCategory === 'Paid Videos' &&
-          product.format === 'VIDEO' &&
-          !product.isFree) ||
         (activeCategory === 'PDF Learning' &&
           (product.format === 'PDF' || product.format === 'TOOL'));
 
@@ -567,12 +588,12 @@ export default function App() {
   );
 
   const userOrders = useMemo(() => {
-    if (!user) return [];
+    if (!user) return guestOrders;
     if (isAdminAccount) {
       return orders.filter((o) => o.userId === user.id);
     }
     return orders;
-  }, [orders, user, isAdminAccount]);
+  }, [orders, guestOrders, user, isAdminAccount]);
 
   const checkoutItems: OrderItem[] = useMemo(() => {
     if (checkoutMode === 'buyNow' && buyNowProduct) {
@@ -682,21 +703,35 @@ export default function App() {
     totalUsdt: number;
     items: OrderItem[];
   }) => {
-    if (!user) {
-      setAuthModalOpen(true);
-      return;
-    }
+    const buyerUid = user ? user.id : getOrCreateGuestId();
 
     setSubmittingOrder(true);
     try {
-      const orderId = await createOrderInFirestore(user.id, payload);
+      const orderId = await createOrderInFirestore(buyerUid, payload);
+      if (!user) {
+        const localGuestOrder: Order = {
+          id: orderId,
+          userId: buyerUid,
+          buyerName: payload.buyerName,
+          buyerContact: payload.buyerContact,
+          paymentMethod: payload.paymentMethod,
+          amountPaid: payload.amountPaid,
+          transactionId: payload.transactionId,
+          totalPkr: payload.totalPkr,
+          totalUsdt: payload.totalUsdt,
+          items: payload.items.map((item) => ({ ...item, downloadUrl: '' })),
+          status: 'Pending Verification',
+          createdAt: new Date().toISOString(),
+        };
+        setGuestOrders(addGuestOrderLocally(localGuestOrder));
+      }
       if (checkoutMode === 'cart') {
         setCart([]);
       }
       clearCheckoutDraft();
       setBuyNowProduct(null);
       navigateTo('orders');
-      showToast(`Order ${orderId} submitted for verification`);
+      showToast(`Order ${orderId} submitted & saved in My Orders`);
     } catch (err) {
       if (isTransientNetworkError(err)) {
         showToast(
@@ -917,15 +952,23 @@ export default function App() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
             {storeSettings.liveOfferEnabled &&
               storeSettings.liveOfferText.trim() && (
-                <div className="rounded-2xl bg-gradient-to-r from-violet-700 to-violet-600 text-white px-4 py-3 shadow-xs flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0E0A24] via-[#1D1347] to-[#271659] border border-amber-300/25 text-white px-4 py-3.5 shadow-sm flex items-center gap-3.5">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-10 -top-10 w-40 h-40 rounded-full bg-amber-400/15 blur-2xl"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-violet-500/20 blur-2xl"
+                  />
+                  <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300/25 to-amber-500/10 border border-amber-300/35 flex items-center justify-center shrink-0 shadow-xs">
                     <Flame className="w-4 h-4 text-amber-300" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[11px] font-semibold tracking-wide text-violet-100 block">
-                      Live Offers
+                  <div className="relative min-w-0 flex-1">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-amber-300 block">
+                      Live Offer
                     </span>
-                    <p className="text-xs sm:text-sm font-medium text-white leading-snug">
+                    <p className="mt-0.5 text-xs sm:text-sm font-medium text-slate-100 leading-snug">
                       {storeSettings.liveOfferText ===
                         'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now' ||
                       storeSettings.liveOfferText ===
@@ -988,14 +1031,15 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-baseline justify-between gap-2 text-[#2b100f]">
-              <h1 className="font-display font-bold text-sm sm:text-base leading-snug">
-                <span className="text-red-600 font-extrabold">LIVE OFFER</span>{' '}
-                <span>COLOUR PREDICTION MOD</span>{' '}
-                <span className="text-red-600 font-extrabold">(20% OFF)</span>{' '}
-                <span className="mx-1 opacity-40" aria-hidden="true">·</span>{' '}
-                <span>SURSHORT HACK</span>{' '}
-                <span className="text-red-600 font-extrabold">(20% OFF)</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
+              <h1 className="font-display font-bold text-sm sm:text-base text-slate-900 leading-snug text-balance">
+                <span className="text-violet-700 font-extrabold">Live Offer</span>{' '}
+                <span className="text-slate-300 mx-1" aria-hidden="true">·</span>{' '}
+                <span>Colour Prediction Mod</span>{' '}
+                <span className="text-amber-700 font-bold">(20% OFF)</span>{' '}
+                <span className="text-slate-300 mx-1" aria-hidden="true">·</span>{' '}
+                <span>SureShot Hack</span>{' '}
+                <span className="text-amber-700 font-bold">(20% OFF)</span>
               </h1>
               <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
                 {filteredProducts.length}{' '}
@@ -1054,8 +1098,11 @@ export default function App() {
                       !storeSettings.avatarUrl ||
                       storeSettings.avatarUrl.includes(
                         'store_avatar_logo_1797327345079'
+                      ) ||
+                      storeSettings.avatarUrl.includes(
+                        'expert_store_logo_1797351843141'
                       )
-                        ? '/src/assets/images/expert_store_logo_1797351843141.jpg'
+                        ? '/src/assets/images/expert_store_logo_badge_1797475663509.jpg'
                         : storeSettings.avatarUrl
                     }
                     onViewProduct={handleViewProduct}
@@ -1123,6 +1170,7 @@ export default function App() {
           <OrdersView
             orders={userOrders}
             storeSettings={storeSettings}
+            isGuest={!user}
             onBackToCatalog={() => navigateTo('catalog')}
             onDownloadItem={(item) => {
               triggerFileDownload(item.fileName, item.downloadUrl, item.title);
@@ -1197,7 +1245,10 @@ export default function App() {
       <footer className="mt-10 border-t border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <p className="font-medium text-slate-700">
-            {storeSettings.storeName} · Verified Digital Marketplace
+            {!storeSettings.storeName || /asif\s*wingo/i.test(storeSettings.storeName)
+              ? 'Expert Store'
+              : storeSettings.storeName}{' '}
+            · Verified Digital Marketplace
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <button
