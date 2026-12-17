@@ -72,6 +72,7 @@ import {
   loadAdminUnlocked,
   loadCart,
   loadNavState,
+  normalizeDownloadUrl,
   parseHashNavState,
   saveAdminUnlocked,
   saveCart,
@@ -165,6 +166,7 @@ export default function App() {
 
   const scrollRestoredRef = useRef(false);
   const lastScrollSaveRef = useRef(0);
+  const syncedApprovedOrdersRef = useRef<Set<string>>(new Set());
 
   if (syncError) {
     throw syncError;
@@ -541,6 +543,64 @@ export default function App() {
     };
   }, [authReady, uid, isAdminAccount]);
 
+  // Auto-repair any existing approved orders whose items lack the latest product link
+  useEffect(() => {
+    if (!isAdminAccount || orders.length === 0) return;
+    const staleApproved = orders.filter((order) => {
+      if (order.status !== 'Verified / Approved') return false;
+      const hasSyncableGap = order.items.some((item) => {
+        const orderUrl = normalizeDownloadUrl(item.downloadUrl);
+        const delivUrl = normalizeDownloadUrl(adminDeliverables[item.productId]);
+        const matchedProd = products.find(
+          (p) =>
+            p.id === item.productId ||
+            (item.fileName &&
+              p.fileName.toLowerCase() === item.fileName.toLowerCase()) ||
+            (item.title && p.title.toLowerCase() === item.title.toLowerCase())
+        );
+        const fallbackUrl = matchedProd
+          ? normalizeDownloadUrl(adminDeliverables[matchedProd.id]) ||
+            normalizeDownloadUrl(matchedProd.downloadUrl) ||
+            normalizeDownloadUrl(matchedProd.noteBox) ||
+            normalizeDownloadUrl(matchedProd.description)
+          : '';
+        const targetUrl = delivUrl || fallbackUrl;
+        return Boolean(targetUrl) && orderUrl !== targetUrl;
+      });
+      if (!hasSyncableGap) return false;
+      const syncKey = `${order.id}:${order.items
+        .map(
+          (i) =>
+            `${i.productId}=${
+              normalizeDownloadUrl(adminDeliverables[i.productId]) || ''
+            }`
+        )
+        .join('|')}`;
+      return !syncedApprovedOrdersRef.current.has(syncKey);
+    });
+
+    if (staleApproved.length === 0) return;
+    staleApproved.forEach((order) => {
+      const syncKey = `${order.id}:${order.items
+        .map(
+          (i) =>
+            `${i.productId}=${
+              normalizeDownloadUrl(adminDeliverables[i.productId]) || ''
+            }`
+        )
+        .join('|')}`;
+      syncedApprovedOrdersRef.current.add(syncKey);
+      updateOrderStatusInFirestore(
+        order,
+        'Verified / Approved',
+        adminDeliverables,
+        products
+      ).catch(() => {
+        syncedApprovedOrdersRef.current.delete(syncKey);
+      });
+    });
+  }, [isAdminAccount, orders, adminDeliverables, products]);
+
   const selectedProduct = useMemo(
     () =>
       products.find((p) => p.id === selectedProductId) ||
@@ -781,11 +841,18 @@ export default function App() {
   };
 
   const handleSaveProduct = async (product: Product, isNew: boolean) => {
+    const cleanUrl = normalizeDownloadUrl(product.downloadUrl);
+    const normalizedProduct: Product = {
+      ...product,
+      downloadUrl: cleanUrl || product.downloadUrl.trim(),
+    };
     try {
       if (!isCloudSeeded) {
         const nextList = isNew
-          ? [...DEFAULT_PRODUCTS, product]
-          : DEFAULT_PRODUCTS.map((p) => (p.id === product.id ? product : p));
+          ? [...DEFAULT_PRODUCTS, normalizedProduct]
+          : DEFAULT_PRODUCTS.map((p) =>
+              p.id === normalizedProduct.id ? normalizedProduct : p
+            );
         await seedDefaultStoreToFirestore(
           storeSettings,
           paymentSettings,
@@ -793,12 +860,37 @@ export default function App() {
           true
         );
       } else {
-        await saveProductToFirestore(product, isNew);
+        await saveProductToFirestore(normalizedProduct, isNew);
       }
-      setAdminDeliverables((prev) => ({
-        ...prev,
-        [product.id]: product.downloadUrl,
-      }));
+      const nextDeliverables = {
+        ...adminDeliverables,
+        [normalizedProduct.id]: normalizedProduct.downloadUrl,
+      };
+      setAdminDeliverables(nextDeliverables);
+
+      // Push updated link automatically onto any already-approved orders containing this product
+      const approvedToSync = orders.filter(
+        (o) =>
+          o.status === 'Verified / Approved' &&
+          o.items.some(
+            (i) =>
+              i.productId === normalizedProduct.id &&
+              normalizeDownloadUrl(i.downloadUrl) !== cleanUrl
+          )
+      );
+      if (approvedToSync.length > 0 && cleanUrl) {
+        await Promise.all(
+          approvedToSync.map((o) =>
+            updateOrderStatusInFirestore(
+              o,
+              'Verified / Approved',
+              nextDeliverables,
+              products
+            ).catch(() => undefined)
+          )
+        );
+      }
+
       showToast(isNew ? 'Product added to live catalog.' : 'Product updated.');
     } catch (err) {
       showToast(extractActionError(err));
@@ -847,10 +939,15 @@ export default function App() {
     nextStatus: OrderStatus
   ) => {
     try {
-      await updateOrderStatusInFirestore(order, nextStatus, adminDeliverables);
+      await updateOrderStatusInFirestore(
+        order,
+        nextStatus,
+        adminDeliverables,
+        products
+      );
       showToast(
         nextStatus === 'Verified / Approved'
-          ? `Order ${order.id} approved — download unlocked`
+          ? `Order ${order.id} approved — link unlocked`
           : `Order ${order.id} marked pending`
       );
     } catch (err) {
@@ -1129,6 +1226,7 @@ export default function App() {
           <ProductDetailView
             product={selectedProduct}
             storeSettings={storeSettings}
+            pkrPerInrRate={paymentSettings.pkrPerInrRate}
             onBack={() => navigateTo('catalog')}
             onBuyNow={handleBuyNow}
             onAddToCart={handleAddToCart}
@@ -1169,12 +1267,13 @@ export default function App() {
         {currentView === 'orders' && (
           <OrdersView
             orders={userOrders}
+            products={products}
             storeSettings={storeSettings}
             isGuest={!user}
             onBackToCatalog={() => navigateTo('catalog')}
             onDownloadItem={(item) => {
               triggerFileDownload(item.fileName, item.downloadUrl, item.title);
-              showToast(`Downloading ${item.fileName}`);
+              showToast(`Opening ${item.title}`);
             }}
           />
         )}

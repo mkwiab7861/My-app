@@ -19,11 +19,15 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PHONEPE_QR_PATH,
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
   PRESET_IMAGES,
 } from '../data/defaultStore';
+import { fetchSingleProductDeliverable } from '../services/firestoreStore';
 import {
+  convertPkrToInr,
+  DEFAULT_PKR_PER_INR,
   formatProductTypeLabel,
   Order,
   OrderStatus,
@@ -41,6 +45,7 @@ import {
 import {
   buildBackupPayload,
   loadAdminTab,
+  normalizeDownloadUrl,
   saveAdminTab,
 } from '../utils/storage';
 import { PaymentQrBox } from './PaymentQrBox';
@@ -153,7 +158,7 @@ export function AdminPanel({
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [uploadingQrField, setUploadingQrField] = useState<
-    'nayapayQrUrl' | 'usdtQrUrl' | null
+    'nayapayQrUrl' | 'phonepeQrUrl' | 'usdtQrUrl' | null
   >(null);
   const [uploadingSlideIdx, setUploadingSlideIdx] = useState<number | null>(
     null
@@ -189,7 +194,7 @@ export function AdminPanel({
   };
 
   const handleUploadQrImage = async (
-    field: 'nayapayQrUrl' | 'usdtQrUrl',
+    field: 'nayapayQrUrl' | 'phonepeQrUrl' | 'usdtQrUrl',
     label: string,
     e: ChangeEvent<HTMLInputElement>
   ) => {
@@ -219,18 +224,23 @@ export function AdminPanel({
   };
 
   const handleResetQrField = async (
-    field: 'nayapayQrUrl' | 'usdtQrUrl',
-    label: string
+    field: 'nayapayQrUrl' | 'phonepeQrUrl' | 'usdtQrUrl',
+    label: string,
+    resetValue = ''
   ) => {
     const nextPayments: PaymentSettings = {
       ...paymentDraft,
-      [field]: '',
+      [field]: resetValue,
     };
     setPaymentDraft(nextPayments);
     setSaving(true);
     try {
       await onSavePaymentSettings(nextPayments);
-      onNotify(`${label} QR reset to auto-generated.`);
+      onNotify(
+        field === 'phonepeQrUrl'
+          ? `${label} QR restored to default.`
+          : `${label} QR reset to auto-generated.`
+      );
     } finally {
       setSaving(false);
     }
@@ -285,10 +295,11 @@ export function AdminPanel({
 
   const startEditProduct = (product: Product) => {
     setIsCreatingNew(false);
+    const knownDeliverable = adminDeliverables[product.id];
     const resolvedUrl =
       product.isFree
         ? product.downloadUrl
-        : adminDeliverables[product.id] ?? product.downloadUrl ?? '';
+        : knownDeliverable ?? product.downloadUrl ?? '';
     const slide1 = product.previewImage || product.thumbnails?.[0] || '';
     const slide2 = product.thumbnails?.[1] || '';
     const slide3 = product.thumbnails?.[2] || '';
@@ -303,6 +314,20 @@ export function AdminPanel({
         slide3 && slide3 !== slide1 && slide3 !== slide2 ? slide3 : '',
       ],
     });
+
+    if (!product.isFree && !normalizeDownloadUrl(resolvedUrl)) {
+      fetchSingleProductDeliverable(product.id)
+        .then((fetchedUrl) => {
+          const clean = normalizeDownloadUrl(fetchedUrl);
+          if (!clean) return;
+          setEditingProduct((prev) =>
+            prev && prev.id === product.id && !prev.downloadUrl.trim()
+              ? { ...prev, downloadUrl: clean }
+              : prev
+          );
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleSaveProductForm = async (e: FormEvent) => {
@@ -528,7 +553,7 @@ export function AdminPanel({
             { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
             { id: 'store', label: 'Store & Support' },
-            { id: 'payments', label: 'NayaPay / USDT' },
+            { id: 'payments', label: 'NayaPay / PhonePe / USDT' },
             { id: 'backup', label: 'Backup & Reset' },
           ] as { id: AdminTab; label: string }[]
         ).map((t) => {
@@ -605,16 +630,41 @@ export function AdminPanel({
 
                     <div className="flex flex-wrap items-center gap-2">
                       {isApproved ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateOrderStatus(order, 'Pending Verification')
-                          }
-                          className="min-h-[40px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Verified / Approved</span>
-                        </button>
+                        <>
+                          {order.items.some((item) => {
+                            const orderLink = normalizeDownloadUrl(
+                              item.downloadUrl
+                            );
+                            const adminLink = normalizeDownloadUrl(
+                              adminDeliverables[item.productId]
+                            );
+                            return (
+                              !orderLink ||
+                              (Boolean(adminLink) && adminLink !== orderLink)
+                            );
+                          }) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateOrderStatus(order, 'Verified / Approved')
+                              }
+                              className="min-h-[40px] px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Sync Link</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateOrderStatus(order, 'Pending Verification')
+                            }
+                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>Verified / Approved</span>
+                          </button>
+                        </>
                       ) : (
                         <button
                           type="button"
@@ -647,14 +697,30 @@ export function AdminPanel({
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2 text-xs text-slate-600">
-                    {order.items.map((item) => (
-                      <span
-                        key={item.productId}
-                        className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 font-mono"
-                      >
-                        {item.title} ({item.fileName}) × {item.quantity}
-                      </span>
-                    ))}
+                    {order.items.map((item) => {
+                      const itemLink = normalizeDownloadUrl(item.downloadUrl);
+                      return (
+                        <span
+                          key={item.productId}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 font-mono inline-flex items-center gap-1.5"
+                        >
+                          <span>
+                            {item.title} ({item.fileName}) × {item.quantity}
+                          </span>
+                          {isApproved && (
+                            <span
+                              className={
+                                itemLink
+                                  ? 'text-emerald-700 font-semibold'
+                                  : 'text-amber-700 font-semibold'
+                              }
+                            >
+                              {itemLink ? '· Link OK' : '· No link'}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -1096,7 +1162,7 @@ export function AdminPanel({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Protected Download URL (hidden from buyers until order is approved)
+                  Protected Video / File Link (hidden until order is verified, then opens directly)
                 </label>
                 <input
                   type="text"
@@ -1107,7 +1173,7 @@ export function AdminPanel({
                       downloadUrl: e.target.value,
                     })
                   }
-                  placeholder="https://drive.google.com/... or MediaFire direct link"
+                  placeholder="https://t.me/..., https://youtu.be/..., Google Drive, or direct MP4/APK link"
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
                 />
               </div>
@@ -1397,6 +1463,13 @@ export function AdminPanel({
                         <p className="text-xs font-mono text-slate-500 truncate">
                           {p.fileName}
                         </p>
+                        {!p.isFree &&
+                          adminDeliverables[p.id] !== undefined &&
+                          !normalizeDownloadUrl(adminDeliverables[p.id]) && (
+                            <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                              No direct link set yet
+                            </span>
+                          )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1710,6 +1783,156 @@ export function AdminPanel({
               qrValue={paymentDraft.nayapayNumber}
               label="NayaPay"
               compact
+            />
+          </div>
+
+          {/* PhonePe India (INR) */}
+          <div className="pb-5 border-b border-slate-100 flex flex-col sm:flex-row gap-4 items-start">
+            <div className="flex-1 w-full space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    PhonePe Title (INR)
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.phonepeTitle || ''}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        phonepeTitle: e.target.value,
+                      })
+                    }
+                    placeholder="PhonePe India (UPI)"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    1 INR = PKR Rate
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    max="100"
+                    value={
+                      paymentDraft.pkrPerInrRate ?? DEFAULT_PKR_PER_INR
+                    }
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        pkrPerInrRate: e.target.value
+                          ? Number(e.target.value)
+                          : DEFAULT_PKR_PER_INR,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    PhonePe UPI ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.phonepeUpiId || ''}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        phonepeUpiId: e.target.value,
+                      })
+                    }
+                    placeholder="name@ybl"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                Auto-conversion preview: Rs 1,000 PKR = ₹
+                {convertPkrToInr(
+                  1000,
+                  paymentDraft.pkrPerInrRate
+                ).toLocaleString('en-IN')}{' '}
+                INR (Checkout automatically converts PKR prices into INR for Indian buyers)
+              </p>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    PhonePe QR Code Image
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="min-h-[34px] px-3 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                      <ImageUp className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingQrField === 'phonepeQrUrl'
+                          ? 'Uploading QR...'
+                          : 'Upload QR Image'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingQrField !== null}
+                        onChange={(e) =>
+                          handleUploadQrImage('phonepeQrUrl', 'PhonePe', e)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                    {paymentDraft.phonepeQrUrl !== DEFAULT_PHONEPE_QR_PATH && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          handleResetQrField(
+                            'phonepeQrUrl',
+                            'PhonePe',
+                            DEFAULT_PHONEPE_QR_PATH
+                          )
+                        }
+                        aria-label="Restore default PhonePe QR"
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:text-violet-700 hover:border-violet-200 inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Default QR</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={
+                    paymentDraft.phonepeQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.phonepeQrUrl?.startsWith('qr:')
+                      ? ''
+                      : paymentDraft.phonepeQrUrl || ''
+                  }
+                  onChange={(e) =>
+                    setPaymentDraft({
+                      ...paymentDraft,
+                      phonepeQrUrl: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    paymentDraft.phonepeQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.phonepeQrUrl?.startsWith('qr:')
+                      ? 'Uploaded manual QR active (or paste image URL to replace)'
+                      : 'Or paste https://... PhonePe QR image URL'
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                />
+              </div>
+            </div>
+            <PaymentQrBox
+              customQrUrl={
+                paymentDraft.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
+              }
+              qrValue={paymentDraft.phonepeUpiId || 'PhonePe UPI'}
+              label="PhonePe"
+              compact
+              cropCenterSquare
             />
           </div>
 

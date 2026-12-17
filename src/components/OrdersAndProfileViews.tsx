@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   LogOut,
   Package,
   Send,
@@ -14,12 +15,15 @@ import {
   formatProductTypeLabel,
   Order,
   OrderItem,
+  Product,
   StoreSettings,
   UserProfile,
 } from '../types/store';
+import { normalizeDownloadUrl } from '../utils/storage';
 
 interface OrdersViewProps {
   orders: Order[];
+  products?: Product[];
   storeSettings: StoreSettings;
   isGuest?: boolean;
   onBackToCatalog: () => void;
@@ -28,6 +32,7 @@ interface OrdersViewProps {
 
 export function OrdersView({
   orders,
+  products = [],
   storeSettings,
   isGuest,
   onBackToCatalog,
@@ -59,7 +64,7 @@ export function OrdersView({
             My Orders
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Track payment verification and download your verified digital files.
+            Track payment verification and open or download your verified files &amp; videos.
           </p>
         </div>
         {isGuest && orders.length > 0 && (
@@ -78,7 +83,7 @@ export function OrdersView({
             No orders submitted yet
           </h2>
           <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-            Browse the catalog to download free Analysis PDFs or purchase a paid package via NayaPay or USDT.
+            Browse the catalog to download free Analysis PDFs or purchase a paid package via NayaPay, PhonePe (INR), or USDT.
           </p>
           <button
             type="button"
@@ -154,36 +159,67 @@ export function OrdersView({
 
                 {/* Items & Unlocked Downloads */}
                 <div className="space-y-2.5">
-                  {order.items.map((item) => (
-                    <div
-                      key={`${order.id}-${item.productId}`}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-display font-semibold text-sm text-slate-900 truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-xs font-mono text-slate-500 truncate">
-                          {formatProductTypeLabel(item.format)} · {item.fileName} · {item.fileSize}
-                        </p>
-                      </div>
+                  {order.items.map((item) => {
+                    const matchedProd = products.find(
+                      (p) => p.id === item.productId
+                    );
+                    const resolvedUrl =
+                      normalizeDownloadUrl(item.downloadUrl) ||
+                      normalizeDownloadUrl(matchedProd?.downloadUrl);
+                    const isWebLink = /^https?:\/\//i.test(resolvedUrl);
+                    const hasDataLink = /^(data:|blob:)/i.test(resolvedUrl);
 
-                      {isApproved ? (
-                        <button
-                          type="button"
-                          onClick={() => onDownloadItem(item)}
-                          className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
-                        >
-                          <Download className="w-4 h-4" />
-                          <span>Download File</span>
-                        </button>
-                      ) : (
-                        <span className="text-xs font-medium text-slate-500 shrink-0">
-                          Unlocks after verification
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                    return (
+                      <div
+                        key={`${order.id}-${item.productId}`}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-display font-semibold text-sm text-slate-900 truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-xs font-mono text-slate-500 truncate">
+                            {formatProductTypeLabel(item.format)} · {item.fileName} · {item.fileSize}
+                          </p>
+                        </div>
+
+                        {isApproved ? (
+                          isWebLink ? (
+                            <a
+                              href={resolvedUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                              <span>
+                                {item.format === 'VIDEO'
+                                  ? 'Open / Watch Video'
+                                  : 'Open Download Link'}
+                              </span>
+                            </a>
+                          ) : hasDataLink ? (
+                            <button
+                              type="button"
+                              onClick={() => onDownloadItem(item)}
+                              className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] transition-all"
+                            >
+                              <Download className="w-4 h-4" />
+                              <span>Download File</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 shrink-0">
+                              Direct link pending from Admin
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-xs font-medium text-slate-500 shrink-0">
+                            Unlocks after verification
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {!isApproved && (

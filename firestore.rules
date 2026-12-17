@@ -68,11 +68,16 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'nayapayTitle', 'nayapayNumber', 'nayapayQrUrl',
+          'phonepeTitle', 'phonepeUpiId', 'phonepeQrUrl', 'pkrPerInrRate',
           'usdtAddress', 'usdtNetwork', 'usdtQrUrl', 'updatedAt'
         ]) &&
         data.nayapayTitle is string && data.nayapayTitle.size() >= 1 && data.nayapayTitle.size() <= 100 &&
         data.nayapayNumber is string && data.nayapayNumber.size() >= 1 && data.nayapayNumber.size() <= 40 &&
         (!('nayapayQrUrl' in data) || (data.nayapayQrUrl is string && data.nayapayQrUrl.size() <= 120000)) &&
+        (!('phonepeTitle' in data) || (data.phonepeTitle is string && data.phonepeTitle.size() <= 100)) &&
+        (!('phonepeUpiId' in data) || (data.phonepeUpiId is string && data.phonepeUpiId.size() <= 120)) &&
+        (!('phonepeQrUrl' in data) || (data.phonepeQrUrl is string && data.phonepeQrUrl.size() <= 120000)) &&
+        (!('pkrPerInrRate' in data) || (data.pkrPerInrRate is number && data.pkrPerInrRate > 0 && data.pkrPerInrRate <= 100)) &&
         data.usdtAddress is string && data.usdtAddress.size() >= 1 && data.usdtAddress.size() <= 160 &&
         data.usdtNetwork is string && data.usdtNetwork.size() >= 1 && data.usdtNetwork.size() <= 60 &&
         (!('usdtQrUrl' in data) || (data.usdtQrUrl is string && data.usdtQrUrl.size() <= 120000)) &&
@@ -143,7 +148,7 @@ service cloud.firestore {
         isValidId(data.userId) &&
         data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 100 &&
         data.buyerContact is string && data.buyerContact.size() >= 1 && data.buyerContact.size() <= 120 &&
-        data.paymentMethod in ['NayaPay', 'USDT', 'JazzCash', 'Easypaisa'] &&
+        data.paymentMethod in ['NayaPay', 'PhonePe', 'USDT', 'JazzCash', 'Easypaisa'] &&
         data.amountPaid is string && data.amountPaid.size() >= 1 && data.amountPaid.size() <= 60 &&
         data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 120 &&
         data.totalPkr is number && data.totalPkr >= 0 &&
@@ -237,7 +242,7 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == orderId &&
-        incoming().paymentMethod in ['NayaPay', 'USDT'] &&
+        incoming().paymentMethod in ['NayaPay', 'PhonePe', 'USDT'] &&
         incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
         (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&

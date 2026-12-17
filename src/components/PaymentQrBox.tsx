@@ -9,6 +9,7 @@ interface PaymentQrBoxProps {
   label: string;
   subtitle?: string;
   compact?: boolean;
+  cropCenterSquare?: boolean;
 }
 
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -40,6 +41,7 @@ export function PaymentQrBox({
   label,
   subtitle,
   compact = false,
+  cropCenterSquare = false,
 }: PaymentQrBoxProps) {
   const [generatedUrl, setGeneratedUrl] = useState<string>('');
   const [customFailed, setCustomFailed] = useState(false);
@@ -103,9 +105,45 @@ export function PaymentQrBox({
     ? ''
     : generatedUrl;
 
+  const shouldCropSquare = Boolean(
+    cropCenterSquare || activeSrc.includes('Screenshot_20261217-181211_432c5b83')
+  );
+
   const handleSaveQr = async () => {
     if (!activeSrc) return;
     const safeSlug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+    if (shouldCropSquare) {
+      try {
+        const img = imgRef.current;
+        if (img && img.complete && img.naturalWidth > 0) {
+          const isTallScreenshot = img.naturalHeight > img.naturalWidth * 1.15;
+          const size = isTallScreenshot
+            ? img.naturalWidth
+            : Math.min(img.naturalWidth, img.naturalHeight);
+          const sx = Math.max(0, Math.round((img.naturalWidth - size) / 2));
+          const sy = Math.max(0, Math.round((img.naturalHeight - size) / 2));
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/png')
+            );
+            if (blob) {
+              triggerBlobDownload(blob, `${safeSlug}-payment-qr.png`);
+              setSavedNotice(true);
+              setTimeout(() => setSavedNotice(false), 2000);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Continue to standard download path
+      }
+    }
 
     try {
       if (activeSrc.startsWith('data:')) {
@@ -186,9 +224,9 @@ export function PaymentQrBox({
       </div>
 
       <div
-        className={`rounded-xl border border-slate-200 bg-white p-2 overflow-hidden flex items-center justify-center ${
-          compact ? 'w-32 h-32' : 'w-44 h-44 sm:w-48 sm:h-48'
-        }`}
+        className={`rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center ${
+          shouldCropSquare ? 'p-0' : 'p-2'
+        } ${compact ? 'w-32 h-32' : 'w-44 h-44 sm:w-48 sm:h-48'}`}
       >
         {activeSrc ? (
           <img
@@ -202,7 +240,11 @@ export function PaymentQrBox({
                 setCustomFailed(true);
               }
             }}
-            className="w-full h-full object-contain"
+            className={
+              shouldCropSquare
+                ? 'w-full h-full object-cover object-center'
+                : 'w-full h-full object-contain'
+            }
           />
         ) : hasManualQr && customFailed ? (
           <div className="flex flex-col items-center justify-center gap-2 p-2">

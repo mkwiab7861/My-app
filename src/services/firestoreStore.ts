@@ -30,6 +30,7 @@ import {
   StoreSettings,
   UserProfile,
 } from '../types/store';
+import { normalizeDownloadUrl } from '../utils/storage';
 
 const MEMBER_SESSION_KEY = 'awe_member_session_v2';
 const GUEST_ID_KEY = 'awe_guest_id_v1';
@@ -363,6 +364,17 @@ export function subscribePublicStore(
               DEFAULT_PAYMENT_SETTINGS.nayapayNumber
           ),
           nayapayQrUrl: String(d.nayapayQrUrl ?? ''),
+          phonepeTitle: String(
+            d.phonepeTitle || DEFAULT_PAYMENT_SETTINGS.phonepeTitle || 'PhonePe India (UPI)'
+          ),
+          phonepeUpiId: String(d.phonepeUpiId ?? ''),
+          phonepeQrUrl: String(
+            d.phonepeQrUrl || DEFAULT_PAYMENT_SETTINGS.phonepeQrUrl || ''
+          ),
+          pkrPerInrRate:
+            typeof d.pkrPerInrRate === 'number' && d.pkrPerInrRate > 0
+              ? d.pkrPerInrRate
+              : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate,
           usdtAddress: String(
             d.usdtAddress || DEFAULT_PAYMENT_SETTINGS.usdtAddress
           ),
@@ -717,7 +729,7 @@ export async function fetchAdminDeliverables(): Promise<
 > {
   const path = 'product_deliverables';
   try {
-    const snap = await getDocs(query(collection(db, path), limit(50)));
+    const snap = await getDocs(query(collection(db, path), limit(200)));
     const map: Record<string, string> = {};
     snap.docs.forEach((d) => {
       const data = d.data();
@@ -726,6 +738,20 @@ export async function fetchAdminDeliverables(): Promise<
     return map;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchSingleProductDeliverable(
+  productId: string
+): Promise<string> {
+  try {
+    const snap = await getDoc(doc(db, 'product_deliverables', productId));
+    if (snap.exists()) {
+      return String(snap.data().downloadUrl || '');
+    }
+    return '';
+  } catch {
+    return '';
   }
 }
 
@@ -1000,10 +1026,24 @@ export async function savePaymentSettingsToFirestore(
 ): Promise<void> {
   const path = 'store/payments';
   try {
+    const rate =
+      typeof payments.pkrPerInrRate === 'number' &&
+      payments.pkrPerInrRate > 0 &&
+      payments.pkrPerInrRate <= 100
+        ? payments.pkrPerInrRate
+        : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
+
     await setDoc(doc(db, 'store', 'payments'), {
       nayapayTitle: clampStr(payments.nayapayTitle, 100),
       nayapayNumber: clampStr(payments.nayapayNumber, 40),
       nayapayQrUrl: clampStr(payments.nayapayQrUrl, 120000),
+      phonepeTitle:
+        clampStr(payments.phonepeTitle, 100) ||
+        DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
+        'PhonePe India (UPI)',
+      phonepeUpiId: clampStr(payments.phonepeUpiId, 120),
+      phonepeQrUrl: clampStr(payments.phonepeQrUrl, 120000),
+      pkrPerInrRate: rate,
       usdtAddress: clampStr(payments.usdtAddress, 160),
       usdtNetwork: clampStr(payments.usdtNetwork, 60),
       usdtQrUrl: clampStr(payments.usdtQrUrl, 120000),
@@ -1038,6 +1078,10 @@ export async function saveProductToFirestore(
       thumbs.push(clampStr(product.previewImage, 80000) || '');
     }
 
+    const normalizedDownloadUrl =
+      normalizeDownloadUrl(product.downloadUrl) ||
+      clampStr(product.downloadUrl, 1000);
+
     const payload: Record<string, unknown> = {
       id: clampStr(product.id, 128),
       brandPrefix: clampStr(product.brandPrefix, 20) || 'AWE',
@@ -1056,7 +1100,7 @@ export async function saveProductToFirestore(
       previewImage: clampStr(product.previewImage, 80000),
       thumbnails: thumbs,
       freeDownloadUrl: product.isFree
-        ? clampStr(product.downloadUrl, 1000)
+        ? clampStr(normalizedDownloadUrl, 1000)
         : '',
       createdAt: createdAtVal,
       updatedAt: serverTimestamp(),
@@ -1081,7 +1125,7 @@ export async function saveProductToFirestore(
     batch.set(prodRef, payload);
     batch.set(delivRef, {
       productId: clampStr(product.id, 128),
-      downloadUrl: clampStr(product.downloadUrl, 1000),
+      downloadUrl: clampStr(normalizedDownloadUrl, 1000),
       updatedAt: serverTimestamp(),
     });
 
@@ -1138,10 +1182,23 @@ export async function clearAllProductsFromFirestore(
       });
     }
     if (paymentSettings) {
+      const rate =
+        typeof paymentSettings.pkrPerInrRate === 'number' &&
+        paymentSettings.pkrPerInrRate > 0 &&
+        paymentSettings.pkrPerInrRate <= 100
+          ? paymentSettings.pkrPerInrRate
+          : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
       batch.set(doc(db, 'store', 'payments'), {
         nayapayTitle: clampStr(paymentSettings.nayapayTitle, 100),
         nayapayNumber: clampStr(paymentSettings.nayapayNumber, 40),
         nayapayQrUrl: clampStr(paymentSettings.nayapayQrUrl, 120000),
+        phonepeTitle:
+          clampStr(paymentSettings.phonepeTitle, 100) ||
+          DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
+          'PhonePe India (UPI)',
+        phonepeUpiId: clampStr(paymentSettings.phonepeUpiId, 120),
+        phonepeQrUrl: clampStr(paymentSettings.phonepeQrUrl, 120000),
+        pkrPerInrRate: rate,
         usdtAddress: clampStr(paymentSettings.usdtAddress, 160),
         usdtNetwork: clampStr(paymentSettings.usdtNetwork, 60),
         usdtQrUrl: clampStr(paymentSettings.usdtQrUrl, 120000),
@@ -1223,7 +1280,8 @@ export async function createOrderInFirestore(
 export async function updateOrderStatusInFirestore(
   order: Order,
   nextStatus: OrderStatus,
-  deliverablesMap: Record<string, string>
+  deliverablesMap: Record<string, string>,
+  productsCatalog: Product[] = []
 ): Promise<void> {
   const path = `orders/${order.id}`;
   try {
@@ -1232,14 +1290,67 @@ export async function updateOrderStatusInFirestore(
         if (nextStatus === 'Pending Verification') {
           return { ...item, downloadUrl: '' };
         }
-        let url = deliverablesMap[item.productId] || item.downloadUrl || '';
-        if (!url) {
+        let url = '';
+        try {
           const delivSnap = await getDoc(
             doc(db, 'product_deliverables', item.productId)
           );
           if (delivSnap.exists()) {
-            url = String(delivSnap.data().downloadUrl || '');
+            url = normalizeDownloadUrl(String(delivSnap.data().downloadUrl || ''));
           }
+        } catch {
+          // fallback to deliverablesMap below
+        }
+        if (!url) {
+          url = normalizeDownloadUrl(deliverablesMap[item.productId]);
+        }
+        if (!url) {
+          try {
+            const prodSnap = await getDoc(doc(db, 'products', item.productId));
+            if (prodSnap.exists()) {
+              const pd = prodSnap.data();
+              url =
+                normalizeDownloadUrl(String(pd.freeDownloadUrl || '')) ||
+                normalizeDownloadUrl(String(pd.noteBox || '')) ||
+                normalizeDownloadUrl(String(pd.description || ''));
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (!url && productsCatalog.length > 0) {
+          const matchedProd = productsCatalog.find(
+            (p) =>
+              p.id === item.productId ||
+              (item.fileName &&
+                p.fileName.toLowerCase() === item.fileName.toLowerCase()) ||
+              (item.title &&
+                p.title.toLowerCase() === item.title.toLowerCase())
+          );
+          if (matchedProd) {
+            url =
+              normalizeDownloadUrl(deliverablesMap[matchedProd.id]) ||
+              normalizeDownloadUrl(matchedProd.downloadUrl) ||
+              normalizeDownloadUrl(matchedProd.noteBox) ||
+              normalizeDownloadUrl(matchedProd.description);
+            if (!url) {
+              try {
+                const altDelivSnap = await getDoc(
+                  doc(db, 'product_deliverables', matchedProd.id)
+                );
+                if (altDelivSnap.exists()) {
+                  url = normalizeDownloadUrl(
+                    String(altDelivSnap.data().downloadUrl || '')
+                  );
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+        if (!url) {
+          url = normalizeDownloadUrl(item.downloadUrl);
         }
         return { ...item, downloadUrl: url };
       })
@@ -1305,10 +1416,24 @@ export async function seedDefaultStoreToFirestore(
       updatedAt: serverTimestamp(),
     });
 
+    const seedRate =
+      typeof paymentSettings.pkrPerInrRate === 'number' &&
+      paymentSettings.pkrPerInrRate > 0 &&
+      paymentSettings.pkrPerInrRate <= 100
+        ? paymentSettings.pkrPerInrRate
+        : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
+
     batch.set(doc(db, 'store', 'payments'), {
       nayapayTitle: clampStr(paymentSettings.nayapayTitle, 100),
       nayapayNumber: clampStr(paymentSettings.nayapayNumber, 40),
       nayapayQrUrl: clampStr(paymentSettings.nayapayQrUrl, 120000),
+      phonepeTitle:
+        clampStr(paymentSettings.phonepeTitle, 100) ||
+        DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
+        'PhonePe India (UPI)',
+      phonepeUpiId: clampStr(paymentSettings.phonepeUpiId, 120),
+      phonepeQrUrl: clampStr(paymentSettings.phonepeQrUrl, 120000),
+      pkrPerInrRate: seedRate,
       usdtAddress: clampStr(paymentSettings.usdtAddress, 160),
       usdtNetwork: clampStr(paymentSettings.usdtNetwork, 60),
       usdtQrUrl: clampStr(paymentSettings.usdtQrUrl, 120000),

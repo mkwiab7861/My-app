@@ -388,16 +388,43 @@ export function buildBackupPayload(
   };
 }
 
+export function normalizeDownloadUrl(rawUrl: string | undefined): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || trimmed.startsWith('#')) return '';
+  if (/^(https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
+  const embeddedMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  if (embeddedMatch?.[0]) {
+    return embeddedMatch[0];
+  }
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return '';
+}
+
+export function extractUrlFromText(text: string | undefined): string {
+  if (!text) return '';
+  const match = text.match(/https?:\/\/[^\s"'<>]+/i);
+  return match?.[0] ? match[0].trim() : '';
+}
+
 export function triggerFileDownload(
   fileName: string,
   downloadUrl: string,
   title: string
 ): void {
+  const resolved = normalizeDownloadUrl(downloadUrl);
   // If an external URL (http/https/data/blob) is configured by the store owner, open/download it cleanly
-  if (/^(https?:\/\/|data:|blob:)/i.test(downloadUrl)) {
+  if (/^(https?:\/\/|data:|blob:)/i.test(resolved)) {
+    const isLocalBlob = /^(data:|blob:)/i.test(resolved);
+    const isDirectBinary = /\.(apk|zip|rar|7z|pdf|html|mp4|webm|mkv)(\?|$)/i.test(
+      resolved
+    );
     const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = fileName;
+    a.href = resolved;
+    if (isLocalBlob || isDirectBinary) {
+      a.download = fileName;
+    }
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     document.body.appendChild(a);

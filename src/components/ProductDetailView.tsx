@@ -14,6 +14,7 @@ import {
   ShoppingCart,
 } from 'lucide-react';
 import {
+  convertPkrToInr,
   formatProductTypeLabel,
   Product,
   StoreSettings,
@@ -23,6 +24,7 @@ import { ResilientImage } from './ResilientImage';
 interface ProductDetailViewProps {
   product: Product;
   storeSettings: StoreSettings;
+  pkrPerInrRate?: number;
   onBack: () => void;
   onBuyNow: (product: Product) => void;
   onAddToCart: (product: Product) => void;
@@ -32,6 +34,7 @@ interface ProductDetailViewProps {
 export function ProductDetailView({
   product,
   storeSettings,
+  pkrPerInrRate,
   onBack,
   onBuyNow,
   onAddToCart,
@@ -326,6 +329,9 @@ export function ProductDetailView({
                           Rs {product.originalPricePkr.toLocaleString()}
                         </span>
                       )}
+                    <span className="text-xs sm:text-sm font-mono font-semibold text-emerald-700">
+                      ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')} INR
+                    </span>
                     <span className="text-xs sm:text-sm font-mono font-semibold text-violet-700">
                       ${product.priceUsdt.toFixed(1)} USDT
                     </span>
@@ -333,7 +339,7 @@ export function ProductDetailView({
                   <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
                     <CreditCard className="w-3.5 h-3.5 text-violet-700 shrink-0" />
                     <span>
-                      Pay via <strong>NayaPay</strong> or <strong>USDT</strong> · Instant TID verification
+                      Pay via <strong>NayaPay</strong>, <strong>PhonePe (INR)</strong> or <strong>USDT</strong> · Instant TID verification
                     </span>
                   </p>
                 </div>
@@ -381,7 +387,7 @@ export function ProductDetailView({
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
               {!product.isFree && (
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  How to pay: Tap <strong>Pay &amp; Buy Now</strong> above → scan QR or copy NayaPay / USDT account → submit Transaction ID (TID) to unlock instant download.
+                  How to pay: Tap <strong>Pay &amp; Buy Now</strong> above → choose NayaPay (PKR), PhonePe QR (auto-converted INR), or USDT → submit Transaction ID (TID) to unlock instant access.
                 </p>
               )}
 

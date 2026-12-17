@@ -12,10 +12,17 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   adminPasscode: '1234',
 };
 
+export const DEFAULT_PHONEPE_QR_PATH =
+  '/assets/aistudio/Screenshot_20261217-181211_432c5b83.jpg';
+
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   nayapayTitle: 'Muhammad Asif',
   nayapayNumber: '0300-1234567',
   nayapayQrUrl: '',
+  phonepeTitle: 'PhonePe India (UPI)',
+  phonepeUpiId: '',
+  phonepeQrUrl: DEFAULT_PHONEPE_QR_PATH,
+  pkrPerInrRate: 3.25,
   usdtAddress: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
   usdtNetwork: 'TRC20 / BEP20',
   usdtQrUrl: '',

@@ -11,7 +11,22 @@ export type CategoryFilter =
   | 'Trick Videos'
   | 'PDF Learning';
 
-export type PaymentMethod = 'NayaPay' | 'USDT';
+export type PaymentMethod = 'NayaPay' | 'PhonePe' | 'USDT';
+
+export const DEFAULT_PKR_PER_INR = 3.25;
+
+export function convertPkrToInr(
+  pkrAmount: number,
+  pkrPerInrRate?: number
+): number {
+  const amount = Number(pkrAmount) || 0;
+  if (amount <= 0) return 0;
+  const rate =
+    typeof pkrPerInrRate === 'number' && pkrPerInrRate > 0
+      ? pkrPerInrRate
+      : DEFAULT_PKR_PER_INR;
+  return Math.max(1, Math.round(amount / rate));
+}
 
 export type OrderStatus = 'Pending Verification' | 'Verified / Approved';
 
@@ -62,6 +77,10 @@ export interface PaymentSettings {
   nayapayTitle: string;
   nayapayNumber: string;
   nayapayQrUrl?: string;
+  phonepeTitle?: string;
+  phonepeUpiId?: string;
+  phonepeQrUrl?: string;
+  pkrPerInrRate?: number;
   usdtAddress: string;
   usdtNetwork: string;
   usdtQrUrl?: string;
