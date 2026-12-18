@@ -69,7 +69,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'nayapayTitle', 'nayapayNumber', 'nayapayQrUrl',
           'phonepeTitle', 'phonepeUpiId', 'phonepeQrUrl', 'pkrPerInrRate',
-          'usdtAddress', 'usdtNetwork', 'usdtQrUrl', 'updatedAt'
+          'usdtAddress', 'usdtNetwork', 'usdtQrUrl', 'pkrPerUsdtRate', 'updatedAt'
         ]) &&
         data.nayapayTitle is string && data.nayapayTitle.size() >= 1 && data.nayapayTitle.size() <= 100 &&
         data.nayapayNumber is string && data.nayapayNumber.size() >= 1 && data.nayapayNumber.size() <= 40 &&
@@ -78,6 +78,7 @@ service cloud.firestore {
         (!('phonepeUpiId' in data) || (data.phonepeUpiId is string && data.phonepeUpiId.size() <= 120)) &&
         (!('phonepeQrUrl' in data) || (data.phonepeQrUrl is string && data.phonepeQrUrl.size() <= 120000)) &&
         (!('pkrPerInrRate' in data) || (data.pkrPerInrRate is number && data.pkrPerInrRate > 0 && data.pkrPerInrRate <= 100)) &&
+        (!('pkrPerUsdtRate' in data) || (data.pkrPerUsdtRate is number && data.pkrPerUsdtRate > 0 && data.pkrPerUsdtRate <= 5000)) &&
         data.usdtAddress is string && data.usdtAddress.size() >= 1 && data.usdtAddress.size() <= 160 &&
         data.usdtNetwork is string && data.usdtNetwork.size() >= 1 && data.usdtNetwork.size() <= 60 &&
         (!('usdtQrUrl' in data) || (data.usdtQrUrl is string && data.usdtQrUrl.size() <= 120000)) &&

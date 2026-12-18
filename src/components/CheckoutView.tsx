@@ -13,6 +13,7 @@ import {
 import { DEFAULT_PHONEPE_QR_PATH } from '../data/defaultStore';
 import {
   convertPkrToInr,
+  convertPkrToUsdt,
   DEFAULT_PKR_PER_INR,
   formatProductTypeLabel,
   OrderItem,
@@ -54,7 +55,13 @@ export function CheckoutView({
   onSubmitOrder,
 }: CheckoutViewProps) {
   const totalPkr = items.reduce((s, i) => s + i.pricePkr * i.quantity, 0);
-  const totalUsdt = items.reduce((s, i) => s + i.priceUsdt * i.quantity, 0);
+  const totalUsdt = items.reduce((s, i) => {
+    const unitUsdt =
+      i.priceUsdt > 0
+        ? i.priceUsdt
+        : convertPkrToUsdt(i.pricePkr, paymentSettings.pkrPerUsdtRate);
+    return s + unitUsdt * i.quantity;
+  }, 0);
   const pkrPerInrRate =
     typeof paymentSettings.pkrPerInrRate === 'number' &&
     paymentSettings.pkrPerInrRate > 0

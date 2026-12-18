@@ -23,6 +23,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   phonepeUpiId: '',
   phonepeQrUrl: DEFAULT_PHONEPE_QR_PATH,
   pkrPerInrRate: 3.25,
+  pkrPerUsdtRate: 278,
   usdtAddress: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
   usdtNetwork: 'TRC20 / BEP20',
   usdtQrUrl: '',

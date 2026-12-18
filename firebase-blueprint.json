@@ -28,6 +28,7 @@
         "phonepeUpiId": { "type": "string", "maxLength": 120 },
         "phonepeQrUrl": { "type": "string", "maxLength": 120000 },
         "pkrPerInrRate": { "type": "number" },
+        "pkrPerUsdtRate": { "type": "number" },
         "usdtAddress": { "type": "string", "minLength": 1, "maxLength": 160 },
         "usdtNetwork": { "type": "string", "minLength": 1, "maxLength": 60 },
         "usdtQrUrl": { "type": "string", "maxLength": 120000 },

@@ -27,7 +27,9 @@ import {
 import { fetchSingleProductDeliverable } from '../services/firestoreStore';
 import {
   convertPkrToInr,
+  convertPkrToUsdt,
   DEFAULT_PKR_PER_INR,
+  DEFAULT_PKR_PER_USDT,
   formatProductTypeLabel,
   Order,
   OrderStatus,
@@ -288,6 +290,10 @@ export function AdminPanel({
     setEditingProduct({
       ...EMPTY_PRODUCT,
       id: `prod-${Date.now()}`,
+      priceUsdt: convertPkrToUsdt(
+        EMPTY_PRODUCT.pricePkr,
+        paymentSettings.pkrPerUsdtRate
+      ),
       thumbnails: [PRESET_IMAGES[0].url, '', ''],
       createdAt: new Date().toISOString(),
     });
@@ -303,9 +309,16 @@ export function AdminPanel({
     const slide1 = product.previewImage || product.thumbnails?.[0] || '';
     const slide2 = product.thumbnails?.[1] || '';
     const slide3 = product.thumbnails?.[2] || '';
+    const resolvedUsdt =
+      !product.isFree &&
+      product.pricePkr > 0 &&
+      (!product.priceUsdt || product.priceUsdt <= 0)
+        ? convertPkrToUsdt(product.pricePkr, paymentSettings.pkrPerUsdtRate)
+        : product.priceUsdt;
     setEditingProduct({
       ...product,
       format: product.format === 'TOOL' ? 'PDF' : product.format,
+      priceUsdt: resolvedUsdt,
       previewImage: slide1,
       downloadUrl: resolvedUrl,
       thumbnails: [
@@ -1033,94 +1046,126 @@ export function AdminPanel({
                 </label>
 
                 {!editingProduct.isFree && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Price (PKR)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editingProduct.pricePkr}
-                        onChange={(e) =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            pricePkr: Number(e.target.value),
-                          })
-                        }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
-                      />
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Price (PKR)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editingProduct.pricePkr}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const nextPkr =
+                              raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                            setEditingProduct({
+                              ...editingProduct,
+                              pricePkr: nextPkr,
+                              priceUsdt: convertPkrToUsdt(
+                                nextPkr,
+                                paymentSettings.pkrPerUsdtRate
+                              ),
+                            });
+                          }}
+                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums focus:border-violet-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-emerald-700 mb-1">
+                          Price (INR - Auto)
+                        </label>
+                        <div className="w-full min-h-[42px] px-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-sm font-mono font-semibold text-emerald-800 tabular-nums flex items-center">
+                          ₹
+                          {convertPkrToInr(
+                            editingProduct.pricePkr,
+                            paymentSettings.pkrPerInrRate
+                          ).toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-violet-700 mb-1">
+                          Price (USDT - Auto)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={editingProduct.priceUsdt}
+                          onChange={(e) =>
+                            setEditingProduct({
+                              ...editingProduct,
+                              priceUsdt: Number(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full min-h-[42px] px-3 rounded-xl border border-violet-200 bg-violet-50/40 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Old Price (PKR)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editingProduct.originalPricePkr || ''}
+                          onChange={(e) =>
+                            setEditingProduct({
+                              ...editingProduct,
+                              originalPricePkr: e.target.value
+                                ? Number(e.target.value)
+                                : undefined,
+                            })
+                          }
+                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Badge (e.g. 20% OFF)
+                        </label>
+                        <input
+                          type="text"
+                          value={editingProduct.discountBadge || ''}
+                          onChange={(e) =>
+                            setEditingProduct({
+                              ...editingProduct,
+                              discountBadge: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Offer Tag
+                        </label>
+                        <input
+                          type="text"
+                          value={editingProduct.offerTag || ''}
+                          onChange={(e) =>
+                            setEditingProduct({
+                              ...editingProduct,
+                              offerTag: e.target.value,
+                            })
+                          }
+                          placeholder="Launch Offer"
+                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Old Price (PKR)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editingProduct.originalPricePkr || ''}
-                        onChange={(e) =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            originalPricePkr: e.target.value
-                              ? Number(e.target.value)
-                              : undefined,
-                          })
-                        }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Price (USDT)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.1"
-                        value={editingProduct.priceUsdt}
-                        onChange={(e) =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            priceUsdt: Number(e.target.value),
-                          })
-                        }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Badge (e.g. 20% OFF)
-                      </label>
-                      <input
-                        type="text"
-                        value={editingProduct.discountBadge || ''}
-                        onChange={(e) =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            discountBadge: e.target.value,
-                          })
-                        }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Offer Tag
-                      </label>
-                      <input
-                        type="text"
-                        value={editingProduct.offerTag || ''}
-                        onChange={(e) =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            offerTag: e.target.value,
-                          })
-                        }
-                        placeholder="Launch Offer"
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-sm"
-                      />
-                    </div>
+                    <p className="text-[11px] text-slate-600 font-mono">
+                      Auto-sets from PKR: ₹
+                      {convertPkrToInr(
+                        editingProduct.pricePkr,
+                        paymentSettings.pkrPerInrRate
+                      ).toLocaleString('en-IN')}{' '}
+                      INR (1 INR = Rs{' '}
+                      {paymentSettings.pkrPerInrRate || DEFAULT_PKR_PER_INR}) · $
+                      {editingProduct.priceUsdt} USDT (1 USDT = Rs{' '}
+                      {paymentSettings.pkrPerUsdtRate || DEFAULT_PKR_PER_USDT})
+                    </p>
                   </div>
                 )}
               </div>
@@ -1455,7 +1500,10 @@ export function AdminPanel({
                           {formatProductTypeLabel(p.format)} · {p.fileSize} ·{' '}
                           {p.isFree
                             ? 'FREE'
-                            : `Rs ${p.pricePkr} / $${p.priceUsdt}`}
+                            : `Rs ${p.pricePkr} · ₹${convertPkrToInr(
+                                p.pricePkr,
+                                paymentSettings.pkrPerInrRate
+                              )} · $${p.priceUsdt}`}
                         </p>
                         <h3 className="font-display font-semibold text-sm text-slate-900 truncate">
                           {p.title}
@@ -1939,7 +1987,7 @@ export function AdminPanel({
           {/* USDT */}
           <div className="flex flex-col sm:flex-row gap-4 items-start">
             <div className="flex-1 w-full space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     USDT Wallet Address
@@ -1975,7 +2023,33 @@ export function AdminPanel({
                     required
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    1 USDT = PKR Rate
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    max="5000"
+                    value={
+                      paymentDraft.pkrPerUsdtRate ?? DEFAULT_PKR_PER_USDT
+                    }
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        pkrPerUsdtRate: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
               </div>
+              <p className="text-[11px] text-slate-600 font-mono">
+                Auto-conversion preview: Rs 1,000 PKR = $
+                {convertPkrToUsdt(1000, paymentDraft.pkrPerUsdtRate)} USDT
+              </p>
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-slate-700">

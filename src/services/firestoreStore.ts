@@ -375,6 +375,10 @@ export function subscribePublicStore(
             typeof d.pkrPerInrRate === 'number' && d.pkrPerInrRate > 0
               ? d.pkrPerInrRate
               : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate,
+          pkrPerUsdtRate:
+            typeof d.pkrPerUsdtRate === 'number' && d.pkrPerUsdtRate > 0
+              ? d.pkrPerUsdtRate
+              : DEFAULT_PAYMENT_SETTINGS.pkrPerUsdtRate,
           usdtAddress: String(
             d.usdtAddress || DEFAULT_PAYMENT_SETTINGS.usdtAddress
           ),
@@ -1033,6 +1037,13 @@ export async function savePaymentSettingsToFirestore(
         ? payments.pkrPerInrRate
         : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
 
+    const usdtRate =
+      typeof payments.pkrPerUsdtRate === 'number' &&
+      payments.pkrPerUsdtRate > 0 &&
+      payments.pkrPerUsdtRate <= 5000
+        ? payments.pkrPerUsdtRate
+        : DEFAULT_PAYMENT_SETTINGS.pkrPerUsdtRate || 278;
+
     await setDoc(doc(db, 'store', 'payments'), {
       nayapayTitle: clampStr(payments.nayapayTitle, 100),
       nayapayNumber: clampStr(payments.nayapayNumber, 40),
@@ -1044,6 +1055,7 @@ export async function savePaymentSettingsToFirestore(
       phonepeUpiId: clampStr(payments.phonepeUpiId, 120),
       phonepeQrUrl: clampStr(payments.phonepeQrUrl, 120000),
       pkrPerInrRate: rate,
+      pkrPerUsdtRate: usdtRate,
       usdtAddress: clampStr(payments.usdtAddress, 160),
       usdtNetwork: clampStr(payments.usdtNetwork, 60),
       usdtQrUrl: clampStr(payments.usdtQrUrl, 120000),
@@ -1188,6 +1200,12 @@ export async function clearAllProductsFromFirestore(
         paymentSettings.pkrPerInrRate <= 100
           ? paymentSettings.pkrPerInrRate
           : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
+      const usdtRate =
+        typeof paymentSettings.pkrPerUsdtRate === 'number' &&
+        paymentSettings.pkrPerUsdtRate > 0 &&
+        paymentSettings.pkrPerUsdtRate <= 5000
+          ? paymentSettings.pkrPerUsdtRate
+          : DEFAULT_PAYMENT_SETTINGS.pkrPerUsdtRate || 278;
       batch.set(doc(db, 'store', 'payments'), {
         nayapayTitle: clampStr(paymentSettings.nayapayTitle, 100),
         nayapayNumber: clampStr(paymentSettings.nayapayNumber, 40),
@@ -1199,6 +1217,7 @@ export async function clearAllProductsFromFirestore(
         phonepeUpiId: clampStr(paymentSettings.phonepeUpiId, 120),
         phonepeQrUrl: clampStr(paymentSettings.phonepeQrUrl, 120000),
         pkrPerInrRate: rate,
+        pkrPerUsdtRate: usdtRate,
         usdtAddress: clampStr(paymentSettings.usdtAddress, 160),
         usdtNetwork: clampStr(paymentSettings.usdtNetwork, 60),
         usdtQrUrl: clampStr(paymentSettings.usdtQrUrl, 120000),
@@ -1423,6 +1442,13 @@ export async function seedDefaultStoreToFirestore(
         ? paymentSettings.pkrPerInrRate
         : DEFAULT_PAYMENT_SETTINGS.pkrPerInrRate || 3.25;
 
+    const seedUsdtRate =
+      typeof paymentSettings.pkrPerUsdtRate === 'number' &&
+      paymentSettings.pkrPerUsdtRate > 0 &&
+      paymentSettings.pkrPerUsdtRate <= 5000
+        ? paymentSettings.pkrPerUsdtRate
+        : DEFAULT_PAYMENT_SETTINGS.pkrPerUsdtRate || 278;
+
     batch.set(doc(db, 'store', 'payments'), {
       nayapayTitle: clampStr(paymentSettings.nayapayTitle, 100),
       nayapayNumber: clampStr(paymentSettings.nayapayNumber, 40),
@@ -1434,6 +1460,7 @@ export async function seedDefaultStoreToFirestore(
       phonepeUpiId: clampStr(paymentSettings.phonepeUpiId, 120),
       phonepeQrUrl: clampStr(paymentSettings.phonepeQrUrl, 120000),
       pkrPerInrRate: seedRate,
+      pkrPerUsdtRate: seedUsdtRate,
       usdtAddress: clampStr(paymentSettings.usdtAddress, 160),
       usdtNetwork: clampStr(paymentSettings.usdtNetwork, 60),
       usdtQrUrl: clampStr(paymentSettings.usdtQrUrl, 120000),

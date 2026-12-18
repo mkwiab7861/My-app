@@ -14,6 +14,7 @@ export type CategoryFilter =
 export type PaymentMethod = 'NayaPay' | 'PhonePe' | 'USDT';
 
 export const DEFAULT_PKR_PER_INR = 3.25;
+export const DEFAULT_PKR_PER_USDT = 278;
 
 export function convertPkrToInr(
   pkrAmount: number,
@@ -26,6 +27,23 @@ export function convertPkrToInr(
       ? pkrPerInrRate
       : DEFAULT_PKR_PER_INR;
   return Math.max(1, Math.round(amount / rate));
+}
+
+export function convertPkrToUsdt(
+  pkrAmount: number,
+  pkrPerUsdtRate?: number
+): number {
+  const amount = Number(pkrAmount) || 0;
+  if (amount <= 0) return 0;
+  const rate =
+    typeof pkrPerUsdtRate === 'number' && pkrPerUsdtRate > 0
+      ? pkrPerUsdtRate
+      : DEFAULT_PKR_PER_USDT;
+  const raw = amount / rate;
+  if (raw < 0.5) {
+    return Math.max(0.01, Math.round(raw * 100) / 100);
+  }
+  return Math.round(raw * 10) / 10;
 }
 
 export type OrderStatus = 'Pending Verification' | 'Verified / Approved';
@@ -81,6 +99,7 @@ export interface PaymentSettings {
   phonepeUpiId?: string;
   phonepeQrUrl?: string;
   pkrPerInrRate?: number;
+  pkrPerUsdtRate?: number;
   usdtAddress: string;
   usdtNetwork: string;
   usdtQrUrl?: string;
