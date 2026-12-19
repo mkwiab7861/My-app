@@ -127,6 +127,8 @@ export interface Order {
   userId: string;
   buyerName: string;
   buyerContact: string;
+  buyerEmail?: string;
+  buyerUsername?: string;
   paymentMethod: PaymentMethod;
   amountPaid: string;
   transactionId: string;
@@ -154,4 +156,44 @@ export interface StoreDataBackup {
   paymentSettings: PaymentSettings;
   products: Product[];
   orders: Order[];
+}
+
+export interface ProductStats {
+  productId: string;
+  views: number;
+  uniqueVisitors: number;
+  clicks: number;
+  buyClicks: number;
+  updatedAt?: string;
+}
+
+export type SupportTicketStatus = 'open' | 'replied' | 'closed';
+
+export type SupportSender = 'customer' | 'admin';
+
+export interface SupportTicket {
+  id: string;
+  userId: string;
+  customerName: string;
+  customerContact?: string;
+  customerEmail?: string;
+  customerUsername?: string;
+  orderId?: string;
+  subject: string;
+  status: SupportTicketStatus;
+  lastMessagePreview: string;
+  lastSender: SupportSender;
+  unreadByAdmin: boolean;
+  unreadByCustomer: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  sender: SupportSender;
+  senderName: string;
+  text: string;
+  createdAt: string;
 }

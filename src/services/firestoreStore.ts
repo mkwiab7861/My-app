@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -30,6 +31,7 @@ import {
   PaymentMethod,
   PaymentSettings,
   Product,
+  ProductStats,
   StoreSettings,
   UserProfile,
 } from '../types/store';
@@ -291,6 +293,8 @@ function mapOrderDoc(docId: string, d: Record<string, unknown>): Order {
     userId: String(d.userId || ''),
     buyerName: String(d.buyerName || ''),
     buyerContact: String(d.buyerContact || ''),
+    buyerEmail: d.buyerEmail ? String(d.buyerEmail) : undefined,
+    buyerUsername: d.buyerUsername ? String(d.buyerUsername) : undefined,
     paymentMethod: d.paymentMethod as PaymentMethod,
     amountPaid: String(d.amountPaid || ''),
     transactionId: String(d.transactionId || ''),
@@ -1177,6 +1181,7 @@ export async function deleteProductFromFirestore(
     const batch = writeBatch(db);
     batch.delete(doc(db, 'products', productId));
     batch.delete(doc(db, 'product_deliverables', productId));
+    batch.delete(doc(db, 'product_stats', productId));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -1189,14 +1194,16 @@ export async function clearAllProductsFromFirestore(
 ): Promise<void> {
   const path = 'products';
   try {
-    const [prodSnap, delivSnap] = await Promise.all([
+    const [prodSnap, delivSnap, statsSnap] = await Promise.all([
       getDocs(query(collection(db, 'products'), limit(100))),
       getDocs(query(collection(db, 'product_deliverables'), limit(100))),
+      getDocs(query(collection(db, 'product_stats'), limit(100))),
     ]);
 
     const batch = writeBatch(db);
     prodSnap.docs.forEach((d) => batch.delete(d.ref));
     delivSnap.docs.forEach((d) => batch.delete(d.ref));
+    statsSnap.docs.forEach((d) => batch.delete(d.ref));
 
     if (storeSettings) {
       batch.set(doc(db, 'store', 'settings'), {
@@ -1258,6 +1265,8 @@ export async function createOrderInFirestore(
   payload: {
     buyerName: string;
     buyerContact: string;
+    buyerEmail?: string;
+    buyerUsername?: string;
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
@@ -1287,7 +1296,7 @@ export async function createOrderInFirestore(
     }));
 
     const batch = writeBatch(db);
-    batch.set(doc(db, 'orders', orderId), {
+    const orderDoc: Record<string, unknown> = {
       id: orderId,
       userId: uid,
       buyerName: clampStr(payload.buyerName, 100),
@@ -1301,7 +1310,12 @@ export async function createOrderInFirestore(
       status: 'Pending Verification',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    const cleanEmail = clampStr(payload.buyerEmail, 160);
+    const cleanUsername = clampStr(payload.buyerUsername, 40);
+    if (cleanEmail) orderDoc.buyerEmail = cleanEmail;
+    if (cleanUsername) orderDoc.buyerUsername = cleanUsername;
+    batch.set(doc(db, 'orders', orderId), orderDoc);
 
     if (isVault) {
       batch.set(doc(db, 'users', uid, 'order_refs', orderId), {
@@ -1547,4 +1561,63 @@ export async function seedDefaultStoreToFirestore(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function recordProductStat(
+  productId: string,
+  event: 'click' | 'view' | 'buyClick',
+  isUniqueVisit = false
+): Promise<void> {
+  const cleanId = clampStr(productId, 128);
+  if (!cleanId || !/^[a-zA-Z0-9_-]+$/.test(cleanId)) return;
+
+  try {
+    await setDoc(
+      doc(db, 'product_stats', cleanId),
+      {
+        productId: cleanId,
+        views: increment(event === 'view' ? 1 : 0),
+        uniqueVisitors: increment(event === 'view' && isUniqueVisit ? 1 : 0),
+        clicks: increment(event === 'click' ? 1 : 0),
+        buyClicks: increment(event === 'buyClick' ? 1 : 0),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking analytics write — never interrupt user browsing or checkout
+  }
+}
+
+export function subscribeProductStats(
+  onStats: (stats: Record<string, ProductStats>) => void,
+  onSyncError: (err: Error) => void
+): () => void {
+  const q = query(collection(db, 'product_stats'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, ProductStats> = {};
+      snapshot.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        const pid = String(d.productId || docSnap.id);
+        map[pid] = {
+          productId: pid,
+          views: Math.max(0, Number(d.views) || 0),
+          uniqueVisitors: Math.max(0, Number(d.uniqueVisitors) || 0),
+          clicks: Math.max(0, Number(d.clicks) || 0),
+          buyClicks: Math.max(0, Number(d.buyClicks) || 0),
+          updatedAt: timestampToIso(d.updatedAt),
+        };
+      });
+      onStats(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'product_stats');
+      } catch (e) {
+        onSyncError(e as Error);
+      }
+    }
+  );
 }

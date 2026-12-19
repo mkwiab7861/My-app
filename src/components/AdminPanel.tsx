@@ -1,17 +1,22 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   Clock,
   CloudUpload,
   Download,
+  Eye,
   ImageUp,
   Lock,
+  Mail,
+  MousePointerClick,
   Pencil,
   Plus,
   RotateCcw,
   Save,
   Search,
+  ShoppingCart,
   Trash2,
   Upload,
   Users,
@@ -36,8 +41,10 @@ import {
   PaymentSettings,
   Product,
   ProductFormat,
+  ProductStats,
   StoreDataBackup,
   StoreSettings,
+  SupportTicket,
   UserProfile,
 } from '../types/store';
 import {
@@ -50,6 +57,8 @@ import {
   normalizeDownloadUrl,
   saveAdminTab,
 } from '../utils/storage';
+import { checkOrderAlertStatus } from '../utils/orderAlerts';
+import { AdminSupportInbox } from './AdminSupportInbox';
 import { PaymentQrBox } from './PaymentQrBox';
 import { ResilientImage } from './ResilientImage';
 
@@ -60,6 +69,8 @@ interface AdminPanelProps {
   orders: Order[];
   members: UserProfile[];
   adminDeliverables: Record<string, string>;
+  productStats: Record<string, ProductStats>;
+  supportTickets: SupportTicket[];
   isCloudSeeded: boolean;
   onBackToCatalog: () => void;
   onLockAdmin: () => void;
@@ -77,6 +88,8 @@ interface AdminPanelProps {
 
 type AdminTab =
   | 'orders'
+  | 'support'
+  | 'analytics'
   | 'members'
   | 'products'
   | 'store'
@@ -118,6 +131,8 @@ export function AdminPanel({
   orders,
   members,
   adminDeliverables,
+  productStats,
+  supportTickets,
   isCloudSeeded,
   onBackToCatalog,
   onLockAdmin,
@@ -135,10 +150,27 @@ export function AdminPanel({
   const [activeTab, setActiveTab] = useState<AdminTab>(() => loadAdminTab());
   const [memberSearch, setMemberSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const [emailAlertsConfigured, setEmailAlertsConfigured] = useState<
+    boolean | null
+  >(null);
 
   useEffect(() => {
     saveAdminTab(activeTab);
   }, [activeTab]);
+
+  useEffect(() => {
+    let active = true;
+    checkOrderAlertStatus()
+      .then((res) => {
+        if (active) setEmailAlertsConfigured(res.configured);
+      })
+      .catch(() => {
+        if (active) setEmailAlertsConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [storeDraft, setStoreDraft] = useState<StoreSettings>(storeSettings);
   const [paymentDraft, setPaymentDraft] =
@@ -170,6 +202,10 @@ export function AdminPanel({
 
   const pendingOrdersCount = orders.filter(
     (o) => o.status === 'Pending Verification'
+  ).length;
+
+  const unreadSupportCount = supportTickets.filter(
+    (t) => t.unreadByAdmin
   ).length;
 
   const handleSaveStoreForm = async (e: FormEvent) => {
@@ -563,6 +599,14 @@ export function AdminPanel({
                   ? `Orders (${pendingOrdersCount} Pending)`
                   : `Orders (${orders.length})`,
             },
+            {
+              id: 'support',
+              label:
+                unreadSupportCount > 0
+                  ? `Support (${unreadSupportCount} New)`
+                  : `Support (${supportTickets.length})`,
+            },
+            { id: 'analytics', label: 'Views & Clicks' },
             { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
             { id: 'store', label: 'Store & Support' },
@@ -591,9 +635,183 @@ export function AdminPanel({
         })}
       </div>
 
+      {/* TAB: CUSTOMER SUPPORT INBOX */}
+      {activeTab === 'support' && (
+        <AdminSupportInbox tickets={supportTickets} onNotify={onNotify} />
+      )}
+
+      {/* TAB 1: ANALYTICS (ADMIN-ONLY) */}
+      {activeTab === 'analytics' && (() => {
+        const totals = products.reduce(
+          (acc, p) => {
+            const st = productStats[p.id];
+            acc.views += st?.views || 0;
+            acc.uniqueVisitors += st?.uniqueVisitors || 0;
+            acc.clicks += st?.clicks || 0;
+            acc.buyClicks += st?.buyClicks || 0;
+            return acc;
+          },
+          { views: 0, uniqueVisitors: 0, clicks: 0, buyClicks: 0 }
+        );
+        const orderCounts: Record<string, number> = {};
+        orders.forEach((o) => {
+          o.items.forEach((it) => {
+            orderCounts[it.productId] =
+              (orderCounts[it.productId] || 0) + (it.quantity || 1);
+          });
+        });
+        const rankedProducts = [...products].sort((a, b) => {
+          const sa = productStats[a.id];
+          const sb = productStats[b.id];
+          const scoreB = (sb?.views || 0) + (sb?.clicks || 0) + (sb?.buyClicks || 0) * 2;
+          const scoreA = (sa?.views || 0) + (sa?.clicks || 0) + (sa?.buyClicks || 0) * 2;
+          return scoreB - scoreA;
+        });
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <Eye className="w-3.5 h-3.5 text-violet-600" />
+                  <span>Total Views</span>
+                </div>
+                <p className="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-1">
+                  {totals.views.toLocaleString()}
+                </p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <Users className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Unique Visitors</span>
+                </div>
+                <p className="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-1">
+                  {totals.uniqueVisitors.toLocaleString()}
+                </p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <MousePointerClick className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Product Clicks</span>
+                </div>
+                <p className="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-1">
+                  {totals.clicks.toLocaleString()}
+                </p>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <ShoppingCart className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Buy / Download Clicks</span>
+                </div>
+                <p className="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-1">
+                  {totals.buyClicks.toLocaleString()}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-violet-700" />
+                  <h2 className="font-display font-bold text-sm sm:text-base text-slate-900">
+                    Per-Offer Activity (Admin Only)
+                  </h2>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Private — hidden from buyers &amp; guests
+                </span>
+              </div>
+
+              {rankedProducts.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4 text-center">
+                  No products found yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+                  <table className="w-full text-left border-collapse min-w-[540px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[11px] font-mono uppercase text-slate-500">
+                        <th className="py-2 pr-3">Product / Offer</th>
+                        <th className="py-2 px-2 text-right">Views</th>
+                        <th className="py-2 px-2 text-right">Visitors</th>
+                        <th className="py-2 px-2 text-right">Clicks</th>
+                        <th className="py-2 px-2 text-right">Buy Clicks</th>
+                        <th className="py-2 pl-2 text-right">Orders</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                      {rankedProducts.map((p) => {
+                        const st = productStats[p.id];
+                        const ordCount = orderCounts[p.id] || 0;
+                        return (
+                          <tr key={p.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 pr-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-10 h-8 rounded-lg overflow-hidden bg-slate-50 border border-slate-100 shrink-0">
+                                  <ResilientImage
+                                    src={p.previewImage}
+                                    alt={p.title}
+                                    format={p.format}
+                                    className="w-full h-full object-contain"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 truncate max-w-[200px] sm:max-w-[260px]">
+                                    {p.title}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-slate-500">
+                                    {formatProductTypeLabel(p.format)} ·{' '}
+                                    {p.isFree ? 'FREE' : `Rs ${p.pricePkr}`}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
+                              {(st?.views || 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-semibold text-sky-700 tabular-nums">
+                              {(st?.uniqueVisitors || 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-semibold text-amber-700 tabular-nums">
+                              {(st?.clicks || 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-semibold text-emerald-700 tabular-nums">
+                              {(st?.buyClicks || 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 pl-2 text-right font-mono font-bold text-violet-700 tabular-nums">
+                              {ordCount}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* TAB 1: ORDERS */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
+          {emailAlertsConfigured === false && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
+              <Mail className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                <strong>Gmail Alerts &amp; Email Approve:</strong> Add your 16-character Google App Password as{' '}
+                <code className="px-1 py-0.5 rounded bg-amber-100 font-mono text-[11px]">
+                  GMAIL_APP_PASSWORD
+                </code>{' '}
+                in Settings → Secrets to receive every new order &amp; approve directly from{' '}
+                <strong className="font-mono">
+                  colourtradingofficial786@gmail.com
+                </strong>
+                .
+              </p>
+            </div>
+          )}
           {orders.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
               No customer orders submitted yet. Orders from Checkout will appear here live for TID verification.
@@ -602,6 +820,8 @@ export function AdminPanel({
             orders.map((order) => {
               const isApproved = order.status === 'Verified / Approved';
               const member = members.find((m) => m.id === order.userId);
+              const displayUsername = order.buyerUsername || member?.username;
+              const displayEmail = order.buyerEmail || member?.email || '';
               return (
                 <div
                   key={order.id}
@@ -613,9 +833,9 @@ export function AdminPanel({
                         <span className="font-bold text-slate-900">
                           {order.id}
                         </span>
-                        {member?.username ? (
+                        {displayUsername ? (
                           <span className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 font-semibold">
-                            @{member.username}
+                            Username: @{displayUsername}
                           </span>
                         ) : order.userId.startsWith('g_') ? (
                           <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
@@ -633,6 +853,12 @@ export function AdminPanel({
                           {order.buyerContact}
                         </span>
                       </p>
+                      {displayEmail && (
+                        <p className="text-xs font-mono text-slate-700 mt-0.5 inline-flex items-center gap-1.5">
+                          <Mail className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                          <span>{displayEmail}</span>
+                        </p>
+                      )}
                       <p className="text-xs font-mono text-slate-600 mt-1">
                         {order.paymentMethod} · Paid: {order.amountPaid} · TID:{' '}
                         <strong className="text-slate-900">
@@ -1511,6 +1737,24 @@ export function AdminPanel({
                         <p className="text-xs font-mono text-slate-500 truncate">
                           {p.fileName}
                         </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-mono text-slate-600 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="w-3 h-3 text-violet-600" />
+                            {(productStats[p.id]?.views || 0).toLocaleString()} views
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="w-3 h-3 text-sky-600" />
+                            {(productStats[p.id]?.uniqueVisitors || 0).toLocaleString()} visitors
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MousePointerClick className="w-3 h-3 text-amber-600" />
+                            {(productStats[p.id]?.clicks || 0).toLocaleString()} clicks
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <ShoppingCart className="w-3 h-3 text-emerald-600" />
+                            {(productStats[p.id]?.buyClicks || 0).toLocaleString()} buy
+                          </span>
+                        </div>
                         {!p.isFree &&
                           adminDeliverables[p.id] !== undefined &&
                           !normalizeDownloadUrl(adminDeliverables[p.id]) && (

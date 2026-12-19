@@ -141,14 +141,16 @@ service cloud.firestore {
           'items', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'userId', 'buyerName', 'buyerContact', 'paymentMethod',
-          'amountPaid', 'transactionId', 'totalPkr', 'totalUsdt',
+          'id', 'userId', 'buyerName', 'buyerContact', 'buyerEmail', 'buyerUsername',
+          'paymentMethod', 'amountPaid', 'transactionId', 'totalPkr', 'totalUsdt',
           'items', 'status', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.userId) &&
         data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 100 &&
         data.buyerContact is string && data.buyerContact.size() >= 1 && data.buyerContact.size() <= 120 &&
+        (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160)) &&
+        (!('buyerUsername' in data) || (data.buyerUsername is string && data.buyerUsername.size() <= 40)) &&
         data.paymentMethod in ['NayaPay', 'PhonePe', 'USDT', 'JazzCash', 'Easypaisa'] &&
         data.amountPaid is string && data.amountPaid.size() >= 1 && data.amountPaid.size() <= 60 &&
         data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 120 &&
@@ -202,6 +204,73 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidProductStatsCreate(data, productId) {
+      return data.keys().hasAll(['productId', 'views', 'uniqueVisitors', 'clicks', 'buyClicks', 'updatedAt']) &&
+        data.keys().hasOnly(['productId', 'views', 'uniqueVisitors', 'clicks', 'buyClicks', 'updatedAt']) &&
+        data.productId == productId &&
+        data.views is int && data.views in [0, 1] &&
+        data.uniqueVisitors is int && data.uniqueVisitors in [0, 1] &&
+        data.clicks is int && data.clicks in [0, 1] &&
+        data.buyClicks is int && data.buyClicks in [0, 1] &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProductStatsUpdate(next, prev, productId) {
+      return next.keys().hasAll(['productId', 'views', 'uniqueVisitors', 'clicks', 'buyClicks', 'updatedAt']) &&
+        next.keys().hasOnly(['productId', 'views', 'uniqueVisitors', 'clicks', 'buyClicks', 'updatedAt']) &&
+        next.productId == productId &&
+        prev.productId == productId &&
+        next.views is int && (next.views == prev.views || next.views == prev.views + 1) &&
+        next.uniqueVisitors is int && (next.uniqueVisitors == prev.uniqueVisitors || next.uniqueVisitors == prev.uniqueVisitors + 1) &&
+        next.clicks is int && (next.clicks == prev.clicks || next.clicks == prev.clicks + 1) &&
+        next.buyClicks is int && (next.buyClicks == prev.buyClicks || next.buyClicks == prev.buyClicks + 1) &&
+        next.updatedAt == request.time;
+    }
+
+    function isSupportTicketId(id) {
+      return id is string && id.matches('^SUP-[0-9]{6}-[a-f0-9]{8}$');
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'customerName', 'subject', 'status',
+          'lastMessagePreview', 'lastSender', 'unreadByAdmin',
+          'unreadByCustomer', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'customerName', 'customerContact', 'customerEmail',
+          'customerUsername', 'orderId', 'subject', 'status',
+          'lastMessagePreview', 'lastSender', 'unreadByAdmin',
+          'unreadByCustomer', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        (!('customerContact' in data) || (data.customerContact is string && data.customerContact.size() <= 120)) &&
+        (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 160)) &&
+        (!('customerUsername' in data) || (data.customerUsername is string && data.customerUsername.size() <= 40)) &&
+        (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128)) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.status in ['open', 'replied', 'closed'] &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 180 &&
+        data.lastSender in ['customer', 'admin'] &&
+        data.unreadByAdmin is bool &&
+        data.unreadByCustomer is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'sender', 'senderName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ticketId', 'sender', 'senderName', 'text', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        data.sender in ['customer', 'admin'] &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
     // Store public settings & payment details
     match /store/settings {
       allow get: if true;
@@ -230,6 +299,17 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(productId) && isValidProductDeliverable(incoming()) &&
         incoming().productId == productId;
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Admin-only product/offer analytics (strict +1 atomic increments; completely unreadable by non-admins)
+    match /product_stats/{productId} {
+      allow get: if isAdmin() && isValidId(productId);
+      allow list: if isAdmin();
+      allow create: if isValidId(productId) && isValidProductStatsCreate(incoming(), productId) &&
+        exists(/databases/$(database)/documents/products/$(productId));
+      allow update: if isValidId(productId) && isValidProductStatsUpdate(incoming(), existing(), productId) &&
+        exists(/databases/$(database)/documents/products/$(productId));
       allow delete: if isAdmin() && isValidId(productId);
     }
 
@@ -322,6 +402,90 @@ service cloud.firestore {
             (isSignedIn() && request.auth.uid == userId) ||
             isVaultId(userId)
           );
+      }
+    }
+
+    // Customer support tickets (unguessable IDs for guests/vault members + full admin inbox)
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
+        isSupportTicketId(ticketId)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(ticketId) &&
+        isSupportTicketId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().status == 'open' &&
+        incoming().lastSender == 'customer' &&
+        incoming().unreadByAdmin == true &&
+        incoming().unreadByCustomer == false &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isVaultId(incoming().userId) ||
+          isGuestId(incoming().userId)
+        );
+      allow update: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'lastMessagePreview', 'lastSender',
+          'unreadByAdmin', 'unreadByCustomer', 'updatedAt'
+        ]) &&
+        (
+          isAdmin() ||
+          (
+            (
+              (isSignedIn() && existing().userId == request.auth.uid) ||
+              isSupportTicketId(ticketId)
+            ) &&
+            (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByCustomer', 'updatedAt']) &&
+                incoming().unreadByCustomer == false
+              ) ||
+              (
+                existing().status != 'closed' &&
+                incoming().status == 'open' &&
+                incoming().lastSender == 'customer' &&
+                incoming().unreadByAdmin == true &&
+                incoming().unreadByCustomer == false
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
+
+      match /messages/{messageId} {
+        allow get, list: if isValidId(ticketId) && (
+          isAdmin() ||
+          isSupportTicketId(ticketId) ||
+          (isSignedIn() && get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.userId == request.auth.uid)
+        );
+        allow create: if isValidId(ticketId) &&
+          isValidId(messageId) &&
+          isValidSupportMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().ticketId == ticketId &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/support_tickets/$(ticketId)) &&
+          (
+            (isAdmin() && incoming().sender == 'admin') ||
+            (
+              incoming().sender == 'customer' &&
+              getAfter(/databases/$(database)/documents/support_tickets/$(ticketId)).data.status != 'closed' &&
+              (
+                isSupportTicketId(ticketId) ||
+                (isSignedIn() && getAfter(/databases/$(database)/documents/support_tickets/$(ticketId)).data.userId == request.auth.uid)
+              )
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(ticketId) && isValidId(messageId);
       }
     }
 

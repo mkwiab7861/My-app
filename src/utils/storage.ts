@@ -54,6 +54,8 @@ export interface CheckoutDraft {
 
 export type AdminTabType =
   | 'orders'
+  | 'support'
+  | 'analytics'
   | 'members'
   | 'products'
   | 'store'
@@ -361,6 +363,8 @@ export function clearCheckoutDraft(): void {
 
 const VALID_ADMIN_TABS: AdminTabType[] = [
   'orders',
+  'support',
+  'analytics',
   'members',
   'products',
   'store',
@@ -398,6 +402,26 @@ export function saveAdminTab(tab: AdminTabType): void {
     localStorage.setItem(KEYS.ADMIN_TAB, tab);
   } catch {
     // ignore
+  }
+}
+
+const SEEN_PRODUCTS_KEY = 'awe_seen_products_v1';
+
+export function markProductVisitedOnce(productId: string): boolean {
+  const cleanId = (productId || '').trim();
+  if (!cleanId) return false;
+  try {
+    const raw = localStorage.getItem(SEEN_PRODUCTS_KEY);
+    const list: string[] = raw ? (JSON.parse(raw) as string[]) : [];
+    const seen = Array.isArray(list) ? list : [];
+    if (seen.includes(cleanId)) {
+      return false;
+    }
+    const next = [...seen, cleanId].slice(-120);
+    localStorage.setItem(SEEN_PRODUCTS_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
   }
 }
 

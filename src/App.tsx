@@ -8,6 +8,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   CheckCircle2,
   Flame,
+  Headphones,
   Search,
   ShoppingBag,
   X,
@@ -16,9 +17,11 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthModal, PasscodeModal } from './components/AuthAndPasscodeModals';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutView } from './components/CheckoutView';
+import { EmailApproveModal } from './components/EmailApproveModal';
 import { OrdersView, ProfileView } from './components/OrdersAndProfileViews';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
+import { SupportModal } from './components/SupportModal';
 import { TopBarAndDrawer } from './components/TopBarAndDrawer';
 import {
   DEFAULT_PAYMENT_SETTINGS,
@@ -42,10 +45,13 @@ import {
   savePaymentSettingsToFirestore,
   saveProductToFirestore,
   saveStoreSettingsToFirestore,
+  fetchSingleProductDeliverable,
+  recordProductStat,
   seedDefaultStoreToFirestore,
   subscribeGuestOrders,
   subscribeMembers,
   subscribeOrders,
+  subscribeProductStats,
   subscribePublicStore,
   syncOrCreateUserProfile,
   updateOrderStatusInFirestore,
@@ -62,16 +68,26 @@ import {
   PaymentMethod,
   PaymentSettings,
   Product,
+  ProductStats,
   StoreDataBackup,
   StoreSettings,
+  SupportTicket,
   UserProfile,
 } from './types/store';
+import {
+  createSupportTicket,
+  loadSavedSupportTicketIds,
+  saveSupportTicketId,
+  subscribeAdminSupportTickets,
+  subscribeMySupportTickets,
+} from './services/supportStore';
 import {
   buildNavHash,
   clearCheckoutDraft,
   loadAdminUnlocked,
   loadCart,
   loadNavState,
+  markProductVisitedOnce,
   normalizeDownloadUrl,
   parseHashNavState,
   saveAdminUnlocked,
@@ -79,6 +95,7 @@ import {
   saveNavState,
   triggerFileDownload,
 } from './utils/storage';
+import { sendOrderEmailAlert } from './utils/orderAlerts';
 
 const CATEGORY_FILTERS: CategoryFilter[] = [
   'All Files',
@@ -109,6 +126,20 @@ export default function App() {
   const [adminDeliverables, setAdminDeliverables] = useState<
     Record<string, string>
   >({});
+  const [productStats, setProductStats] = useState<Record<string, ProductStats>>(
+    {}
+  );
+  const [adminSupportTickets, setAdminSupportTickets] = useState<
+    SupportTicket[]
+  >([]);
+  const [mySupportTickets, setMySupportTickets] = useState<SupportTicket[]>([]);
+  const [savedSupportTicketIds, setSavedSupportTicketIds] = useState<string[]>(
+    () => loadSavedSupportTicketIds()
+  );
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [supportInitialOrderId, setSupportInitialOrderId] = useState<
+    string | null
+  >(null);
 
   const storeHydrated =
     cloudProducts !== null &&
@@ -163,10 +194,21 @@ export default function App() {
   const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<Error | null>(null);
+  const [emailApproveParams, setEmailApproveParams] = useState<{
+    orderId: string;
+    token: string;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const sp = new URLSearchParams(window.location.search);
+    const oid = (sp.get('approveOrder') || '').trim();
+    const tok = (sp.get('approveToken') || '').trim();
+    return oid && tok ? { orderId: oid, token: tok } : null;
+  });
 
   const scrollRestoredRef = useRef(false);
   const lastScrollSaveRef = useRef(0);
   const syncedApprovedOrdersRef = useRef<Set<string>>(new Set());
+  const lastViewTrackRef = useRef<Record<string, number>>({});
 
   if (syncError) {
     throw syncError;
@@ -512,9 +554,33 @@ export default function App() {
     );
 
     let unsubMembers: (() => void) | undefined;
+    let unsubStats: (() => void) | undefined;
+    let unsubAdminSupport: (() => void) | undefined;
     if (isAdminAccount) {
       unsubMembers = subscribeMembers(
         (cloudMembers) => setMembers(cloudMembers),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          } else {
+            setSyncError(err);
+          }
+        }
+      );
+
+      unsubStats = subscribeProductStats(
+        (statsMap) => setProductStats(statsMap),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          } else {
+            setSyncError(err);
+          }
+        }
+      );
+
+      unsubAdminSupport = subscribeAdminSupportTickets(
+        (ticketsList) => setAdminSupportTickets(ticketsList),
         (err) => {
           if (isTransientNetworkError(err)) {
             showToast('Connection interrupted — reconnecting...');
@@ -535,13 +601,36 @@ export default function App() {
         });
     } else {
       setMembers([]);
+      setProductStats({});
+      setAdminSupportTickets([]);
     }
 
     return () => {
       unsubOrders();
       if (unsubMembers) unsubMembers();
+      if (unsubStats) unsubStats();
+      if (unsubAdminSupport) unsubAdminSupport();
     };
   }, [authReady, uid, isAdminAccount]);
+
+  const savedTicketIdsKey = useMemo(
+    () => savedSupportTicketIds.join(','),
+    [savedSupportTicketIds]
+  );
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (isAdminAccount) {
+      setMySupportTickets([]);
+      return;
+    }
+    const ids = savedTicketIdsKey ? savedTicketIdsKey.split(',') : [];
+    const signedInUid = firebaseUser?.id || null;
+    const unsub = subscribeMySupportTickets(ids, signedInUid, (tickets) => {
+      setMySupportTickets(tickets);
+    });
+    return unsub;
+  }, [authReady, isAdminAccount, firebaseUser?.id, savedTicketIdsKey]);
 
   // Auto-repair any existing approved orders whose items lack the latest product link
   useEffect(() => {
@@ -616,6 +705,27 @@ export default function App() {
       setCurrentView('catalog');
     }
   }, [storeHydrated, currentView, selectedProduct]);
+
+  // Track product page views & unique visitors (never counted for admin browsing their own store)
+  useEffect(() => {
+    if (
+      !storeHydrated ||
+      !isCloudSeeded ||
+      currentView !== 'detail' ||
+      !selectedProduct?.id ||
+      isAdminAccount
+    ) {
+      return;
+    }
+    const pid = selectedProduct.id;
+    const now = Date.now();
+    if (now - (lastViewTrackRef.current[pid] || 0) < 2000) {
+      return;
+    }
+    lastViewTrackRef.current[pid] = now;
+    const isUnique = markProductVisitedOnce(pid);
+    void recordProductStat(pid, 'view', isUnique);
+  }, [storeHydrated, isCloudSeeded, currentView, selectedProduct?.id, isAdminAccount]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -702,15 +812,24 @@ export default function App() {
   };
 
   const handleViewProduct = (product: Product) => {
+    if (isCloudSeeded && !isAdminAccount) {
+      void recordProductStat(product.id, 'click', false);
+    }
     navigateTo('detail', { productId: product.id });
   };
 
   const handleDownloadFree = (product: Product) => {
+    if (isCloudSeeded && !isAdminAccount) {
+      void recordProductStat(product.id, 'buyClick', false);
+    }
     triggerFileDownload(product.fileName, product.downloadUrl, product.title);
     showToast(`Downloading ${product.fileName}`);
   };
 
   const handleAddToCart = (product: Product) => {
+    if (isCloudSeeded && !isAdminAccount) {
+      void recordProductStat(product.id, 'buyClick', false);
+    }
     setCart((prev) => {
       const existing = prev.find((item) => item.productId === product.id);
       if (existing) {
@@ -742,6 +861,9 @@ export default function App() {
   };
 
   const handleBuyNow = (product: Product) => {
+    if (isCloudSeeded && !isAdminAccount) {
+      void recordProductStat(product.id, 'buyClick', false);
+    }
     setBuyNowProduct(product);
     setCheckoutMode('buyNow');
     navigateTo('checkout', { productId: product.id });
@@ -756,6 +878,7 @@ export default function App() {
   const handleSubmitOrder = async (payload: {
     buyerName: string;
     buyerContact: string;
+    buyerEmail?: string;
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
@@ -764,16 +887,38 @@ export default function App() {
     items: OrderItem[];
   }) => {
     const buyerUid = user ? user.id : getOrCreateGuestId();
+    const resolvedEmail = (payload.buyerEmail || user?.email || '').trim();
+    const resolvedUsername = (user?.username || '').trim();
 
     setSubmittingOrder(true);
     try {
-      const orderId = await createOrderInFirestore(buyerUid, payload);
+      const orderId = await createOrderInFirestore(buyerUid, {
+        ...payload,
+        buyerEmail: resolvedEmail || undefined,
+        buyerUsername: resolvedUsername || undefined,
+      });
+      // Fire-and-forget server-side Gmail alert so the owner is notified immediately
+      void sendOrderEmailAlert({
+        orderId,
+        buyerName: payload.buyerName,
+        buyerContact: payload.buyerContact,
+        buyerEmail: resolvedEmail || undefined,
+        buyerType: user ? 'Member' : 'Guest',
+        username: resolvedUsername || undefined,
+        paymentMethod: payload.paymentMethod,
+        amountPaid: payload.amountPaid,
+        transactionId: payload.transactionId,
+        totalPkr: payload.totalPkr,
+        totalUsdt: payload.totalUsdt,
+        items: payload.items,
+      });
       if (!user) {
         const localGuestOrder: Order = {
           id: orderId,
           userId: buyerUid,
           buyerName: payload.buyerName,
           buyerContact: payload.buyerContact,
+          buyerEmail: resolvedEmail || undefined,
           paymentMethod: payload.paymentMethod,
           amountPaid: payload.amountPaid,
           transactionId: payload.transactionId,
@@ -1018,6 +1163,9 @@ export default function App() {
         storeSettings={storeSettings}
         cartCount={cartCount}
         ordersCount={userOrders.length}
+        supportUnreadCount={
+          mySupportTickets.filter((t) => t.unreadByCustomer).length
+        }
         currentView={currentView}
         user={user}
         isAdminAccount={isAdminAccount}
@@ -1029,6 +1177,10 @@ export default function App() {
         }}
         onOpenCart={() => setCartOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenSupport={() => {
+          setSupportInitialOrderId(null);
+          setSupportModalOpen(true);
+        }}
         onRequestAdmin={() => setPasscodeModalOpen(true)}
         onLockAdmin={() => {
           setAdminUnlocked(false);
@@ -1319,6 +1471,8 @@ export default function App() {
             orders={orders}
             members={members}
             adminDeliverables={adminDeliverables}
+            productStats={productStats}
+            supportTickets={adminSupportTickets}
             isCloudSeeded={isCloudSeeded}
             onBackToCatalog={() => navigateTo('catalog')}
             onLockAdmin={() => {
@@ -1370,7 +1524,17 @@ export default function App() {
                 {adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
               </button>
             )}
-            <span>Support: {storeSettings.supportTelegram}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSupportInitialOrderId(null);
+                setSupportModalOpen(true);
+              }}
+              className="font-semibold text-violet-700 hover:text-violet-900 transition-colors"
+            >
+              Customer Support
+            </button>
+            <span>Telegram: {storeSettings.supportTelegramSupport || storeSettings.supportTelegram}</span>
           </div>
         </div>
       </footer>
@@ -1411,6 +1575,78 @@ export default function App() {
           showToast('Admin / Edit Mode unlocked');
         }}
       />
+
+      <EmailApproveModal
+        orderId={emailApproveParams?.orderId || null}
+        token={emailApproveParams?.token || null}
+        orders={orders}
+        members={members}
+        isAdminAccount={isAdminAccount}
+        onApprove={async (target) => {
+          await handleUpdateOrderStatus(target, 'Verified / Approved');
+        }}
+        onOpenAdmin={() => {
+          setEmailApproveParams(null);
+          const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+          window.history.replaceState(null, '', cleanUrl || '/');
+          setAdminUnlocked(true);
+          navigateTo('admin');
+        }}
+        onClose={() => {
+          setEmailApproveParams(null);
+          const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+          window.history.replaceState(null, '', cleanUrl || '/');
+        }}
+      />
+
+      <SupportModal
+        open={supportModalOpen}
+        storeSettings={storeSettings}
+        user={user}
+        orders={userOrders}
+        tickets={mySupportTickets}
+        initialOrderId={supportInitialOrderId}
+        onClose={() => {
+          setSupportModalOpen(false);
+          setSupportInitialOrderId(null);
+        }}
+        onCreateTicket={async (payload) => {
+          const senderUid = user?.id || getOrCreateGuestId();
+          const created = await createSupportTicket({
+            userId: senderUid,
+            customerName: payload.customerName,
+            customerContact: payload.customerContact,
+            customerEmail: user?.email,
+            customerUsername: user?.username,
+            orderId: payload.orderId,
+            subject: payload.subject,
+            message: payload.message,
+          });
+          setSavedSupportTicketIds(saveSupportTicketId(created.id));
+          return created;
+        }}
+        onNotify={showToast}
+      />
+
+      {currentView !== 'admin' && !supportModalOpen && !cartOpen && !authModalOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setSupportInitialOrderId(null);
+            setSupportModalOpen(true);
+          }}
+          aria-label="Open Customer Support"
+          className="fixed bottom-4 right-4 z-40 min-h-[48px] px-4 rounded-full bg-gradient-to-r from-[#1D1347] to-violet-700 hover:from-violet-800 hover:to-indigo-700 text-white shadow-lg shadow-violet-950/25 border border-white/15 flex items-center gap-2 text-xs sm:text-sm font-semibold active:scale-95 transition-all"
+        >
+          <span className="relative flex items-center justify-center">
+            <Headphones className="w-4 h-4 text-amber-300" />
+            {mySupportTickets.some((t) => t.unreadByCustomer) && (
+              <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-violet-900" />
+            )}
+          </span>
+          <span>Support</span>
+        </button>
+      )}
 
       {toastMessage && (
         <div

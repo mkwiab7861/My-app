@@ -36,6 +36,7 @@ interface CheckoutViewProps {
   onSubmitOrder: (payload: {
     buyerName: string;
     buyerContact: string;
+    buyerEmail?: string;
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
@@ -85,6 +86,7 @@ export function CheckoutView({
   const [buyerContact, setBuyerContact] = useState(
     () => initialDraft.buyerContact || user?.contact || ''
   );
+  const [buyerEmail, setBuyerEmail] = useState(() => user?.email || '');
   const [amountPaid, setAmountPaid] = useState(`Rs ${totalPkr}`);
   const [transactionId, setTransactionId] = useState(
     () => initialDraft.transactionId || ''
@@ -96,6 +98,9 @@ export function CheckoutView({
     if (user) {
       setBuyerName((prev) => prev || user.name);
       setBuyerContact((prev) => prev || user.contact);
+      if (user.email) {
+        setBuyerEmail((prev) => prev || user.email || '');
+      }
     }
   }, [user]);
 
@@ -156,6 +161,7 @@ export function CheckoutView({
     await onSubmitOrder({
       buyerName: buyerName.trim(),
       buyerContact: buyerContact.trim(),
+      buyerEmail: buyerEmail.trim() || undefined,
       paymentMethod,
       amountPaid: amountPaid.trim(),
       transactionId: transactionId.trim(),
@@ -544,6 +550,19 @@ export function CheckoutView({
                   required
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Your Gmail / Email (Optional)
+              </label>
+              <input
+                type="email"
+                value={buyerEmail}
+                onChange={(e) => setBuyerEmail(e.target.value)}
+                placeholder="e.g. name@gmail.com"
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

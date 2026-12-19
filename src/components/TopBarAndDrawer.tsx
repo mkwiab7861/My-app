@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
+  Headphones,
   Lock,
   Menu,
   PackageCheck,
@@ -16,6 +17,7 @@ interface TopBarAndDrawerProps {
   storeSettings: StoreSettings;
   cartCount: number;
   ordersCount: number;
+  supportUnreadCount: number;
   currentView: AppView;
   user: UserProfile | null;
   isAdminAccount: boolean;
@@ -25,6 +27,7 @@ interface TopBarAndDrawerProps {
   onNavigate: (view: AppView) => void;
   onOpenCart: () => void;
   onOpenAuth: () => void;
+  onOpenSupport: () => void;
   onRequestAdmin: () => void;
   onLockAdmin: () => void;
 }
@@ -33,6 +36,7 @@ export function TopBarAndDrawer({
   storeSettings,
   cartCount,
   ordersCount,
+  supportUnreadCount,
   currentView,
   user,
   isAdminAccount,
@@ -42,6 +46,7 @@ export function TopBarAndDrawer({
   onNavigate,
   onOpenCart,
   onOpenAuth,
+  onOpenSupport,
   onRequestAdmin,
   onLockAdmin,
 }: TopBarAndDrawerProps) {
@@ -268,6 +273,25 @@ export function TopBarAndDrawer({
               >
                 <User className="w-4 h-4 shrink-0" />
                 <span>Profile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSetDrawerOpen(false);
+                  onOpenSupport();
+                }}
+                className="w-full min-h-[46px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-800 transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <Headphones className="w-4 h-4 shrink-0 text-violet-600" />
+                  <span>Customer Support</span>
+                </span>
+                {supportUnreadCount > 0 && (
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {supportUnreadCount}
+                  </span>
+                )}
               </button>
 
               {isAdminAccount && (
