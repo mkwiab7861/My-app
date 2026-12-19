@@ -1,7 +1,9 @@
 import {
   DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PHONEPE_QR_PATH,
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
+  LEGACY_PHONEPE_QR_PATHS,
 } from '../data/defaultStore';
 import {
   AppView,
@@ -83,7 +85,23 @@ export function loadPaymentSettings(): PaymentSettings {
     localStorage.getItem(KEYS.PAYMENT_SETTINGS),
     {}
   );
-  return { ...DEFAULT_PAYMENT_SETTINGS, ...loaded };
+  const merged = { ...DEFAULT_PAYMENT_SETTINGS, ...loaded };
+  const rawQr = String(merged.phonepeQrUrl ?? '').trim();
+  const isLegacy = !rawQr || LEGACY_PHONEPE_QR_PATHS.includes(rawQr);
+  return {
+    ...merged,
+    phonepeQrUrl: isLegacy ? DEFAULT_PHONEPE_QR_PATH : rawQr,
+    phonepeUpiId:
+      isLegacy && !String(merged.phonepeUpiId ?? '').trim()
+        ? DEFAULT_PAYMENT_SETTINGS.phonepeUpiId
+        : merged.phonepeUpiId,
+    phonepeTitle:
+      isLegacy &&
+      (!String(merged.phonepeTitle ?? '').trim() ||
+        merged.phonepeTitle === 'PhonePe India (UPI)')
+        ? DEFAULT_PAYMENT_SETTINGS.phonepeTitle
+        : merged.phonepeTitle,
+  };
 }
 
 export function savePaymentSettings(settings: PaymentSettings): void {

@@ -105,9 +105,7 @@ export function PaymentQrBox({
     ? ''
     : generatedUrl;
 
-  const shouldCropSquare = Boolean(
-    cropCenterSquare || activeSrc.includes('Screenshot_20261217-181211_432c5b83')
-  );
+  const shouldCropSquare = Boolean(cropCenterSquare);
 
   const handleSaveQr = async () => {
     if (!activeSrc) return;
@@ -225,8 +223,8 @@ export function PaymentQrBox({
 
       <div
         className={`rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center ${
-          shouldCropSquare ? 'p-0' : 'p-2'
-        } ${compact ? 'w-32 h-32' : 'w-44 h-44 sm:w-48 sm:h-48'}`}
+          shouldCropSquare ? 'p-0' : 'p-1.5'
+        } ${compact ? 'w-32 h-32' : 'w-48 h-48 sm:w-52 sm:h-52'}`}
       >
         {activeSrc ? (
           <img

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
+  ExternalLink,
   IndianRupee,
   ShieldCheck,
   UserCheck,
@@ -317,12 +318,14 @@ export function CheckoutView({
                     customQrUrl={
                       paymentSettings.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
                     }
-                    qrValue={paymentSettings.phonepeUpiId || 'PhonePe UPI'}
+                    qrValue={
+                      paymentSettings.phonepeUpiId || 'koderma72569440371@axl'
+                    }
                     label="PhonePe (INR)"
                     subtitle={
-                      paymentSettings.phonepeTitle || 'PhonePe India (UPI)'
+                      paymentSettings.phonepeTitle ||
+                      'Basanti Devi (PhonePe UPI)'
                     }
-                    cropCenterSquare
                   />
                   <div className="flex-1 w-full space-y-3 min-w-0">
                     <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
@@ -344,7 +347,8 @@ export function CheckoutView({
                         Account Name
                       </span>
                       <span className="text-sm font-semibold text-slate-900 truncate">
-                        {paymentSettings.phonepeTitle || 'PhonePe India (UPI)'}
+                        {paymentSettings.phonepeTitle ||
+                          'Basanti Devi (PhonePe UPI)'}
                       </span>
                     </div>
 
@@ -380,6 +384,31 @@ export function CheckoutView({
                         </button>
                       </div>
                     )}
+
+                    {paymentSettings.phonepeUpiId &&
+                      /^[a-zA-Z0-9._-]+@[a-zA-Z0-9]+$/.test(
+                        paymentSettings.phonepeUpiId.trim()
+                      ) && (
+                        <a
+                          href={`upi://pay?pa=${encodeURIComponent(
+                            paymentSettings.phonepeUpiId.trim()
+                          )}&pn=${encodeURIComponent(
+                            (
+                              paymentSettings.phonepeTitle || 'Basanti Devi'
+                            ).replace(/\s*\([^)]*\)\s*/g, '').trim() ||
+                              'Basanti Devi'
+                          )}&am=${totalInr}&cu=INR&tn=${encodeURIComponent(
+                            'Expert Store Order'
+                          )}`}
+                          className="min-h-[42px] w-full px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                        >
+                          <ExternalLink className="w-4 h-4 shrink-0" />
+                          <span>
+                            Pay ₹{totalInr.toLocaleString('en-IN')} in PhonePe /
+                            UPI App
+                          </span>
+                        </a>
+                      )}
 
                     <p className="text-xs text-slate-500 leading-relaxed">
                       Scan this QR with PhonePe, GPay, or Paytm, pay exact{' '}

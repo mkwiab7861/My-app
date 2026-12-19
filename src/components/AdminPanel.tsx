@@ -1851,7 +1851,7 @@ export function AdminPanel({
                         phonepeTitle: e.target.value,
                       })
                     }
-                    placeholder="PhonePe India (UPI)"
+                    placeholder="Basanti Devi (PhonePe UPI)"
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
                   />
                 </div>
@@ -1977,10 +1977,9 @@ export function AdminPanel({
               customQrUrl={
                 paymentDraft.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
               }
-              qrValue={paymentDraft.phonepeUpiId || 'PhonePe UPI'}
+              qrValue={paymentDraft.phonepeUpiId || 'koderma72569440371@axl'}
               label="PhonePe"
               compact
-              cropCenterSquare
             />
           </div>
 

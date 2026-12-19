@@ -13,14 +13,18 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 export const DEFAULT_PHONEPE_QR_PATH =
-  '/assets/aistudio/Screenshot_20261217-181211_432c5b83.jpg';
+  '/assets/aistudio/phonepe_qr_koderma_clean.png';
+
+export const LEGACY_PHONEPE_QR_PATHS = [
+  '/assets/aistudio/Screenshot_20261217-181211_432c5b83.jpg',
+];
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   nayapayTitle: 'Muhammad Asif',
   nayapayNumber: '0300-1234567',
   nayapayQrUrl: '',
-  phonepeTitle: 'PhonePe India (UPI)',
-  phonepeUpiId: '',
+  phonepeTitle: 'Basanti Devi (PhonePe UPI)',
+  phonepeUpiId: 'koderma72569440371@axl',
   phonepeQrUrl: DEFAULT_PHONEPE_QR_PATH,
   pkrPerInrRate: 3.25,
   pkrPerUsdtRate: 278,

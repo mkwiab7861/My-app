@@ -16,8 +16,10 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PHONEPE_QR_PATH,
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
+  LEGACY_PHONEPE_QR_PATHS,
 } from '../data/defaultStore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -351,6 +353,11 @@ export function subscribePublicStore(
         return;
       }
       const d = snap.data();
+      const rawPhonepeQr = String(d.phonepeQrUrl ?? '').trim();
+      const usingLegacyOrEmptyQr =
+        !rawPhonepeQr || LEGACY_PHONEPE_QR_PATHS.includes(rawPhonepeQr);
+      const rawPhonepeTitle = String(d.phonepeTitle ?? '').trim();
+      const rawPhonepeUpiId = String(d.phonepeUpiId ?? '').trim();
       onPayments(
         {
           nayapayTitle: String(
@@ -364,13 +371,21 @@ export function subscribePublicStore(
               DEFAULT_PAYMENT_SETTINGS.nayapayNumber
           ),
           nayapayQrUrl: String(d.nayapayQrUrl ?? ''),
-          phonepeTitle: String(
-            d.phonepeTitle || DEFAULT_PAYMENT_SETTINGS.phonepeTitle || 'PhonePe India (UPI)'
-          ),
-          phonepeUpiId: String(d.phonepeUpiId ?? ''),
-          phonepeQrUrl: String(
-            d.phonepeQrUrl || DEFAULT_PAYMENT_SETTINGS.phonepeQrUrl || ''
-          ),
+          phonepeTitle:
+            usingLegacyOrEmptyQr &&
+            (!rawPhonepeTitle || rawPhonepeTitle === 'PhonePe India (UPI)')
+              ? DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
+                'Basanti Devi (PhonePe UPI)'
+              : rawPhonepeTitle ||
+                DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
+                'Basanti Devi (PhonePe UPI)',
+          phonepeUpiId:
+            usingLegacyOrEmptyQr && !rawPhonepeUpiId
+              ? DEFAULT_PAYMENT_SETTINGS.phonepeUpiId || ''
+              : rawPhonepeUpiId,
+          phonepeQrUrl: usingLegacyOrEmptyQr
+            ? DEFAULT_PHONEPE_QR_PATH
+            : rawPhonepeQr,
           pkrPerInrRate:
             typeof d.pkrPerInrRate === 'number' && d.pkrPerInrRate > 0
               ? d.pkrPerInrRate
