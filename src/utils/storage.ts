@@ -4,6 +4,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
   LEGACY_PHONEPE_QR_PATHS,
+  LEGACY_SUPPORT_TELEGRAM_HANDLES,
 } from '../data/defaultStore';
 import {
   AppView,
@@ -73,7 +74,17 @@ export function loadStoreSettings(): StoreSettings {
     localStorage.getItem(KEYS.STORE_SETTINGS),
     {}
   );
-  return { ...DEFAULT_STORE_SETTINGS, ...loaded };
+  const merged = { ...DEFAULT_STORE_SETTINGS, ...loaded };
+  const rawSupport = String(merged.supportTelegramSupport ?? '').trim();
+  const isLegacy =
+    !rawSupport ||
+    LEGACY_SUPPORT_TELEGRAM_HANDLES.includes(rawSupport.toLowerCase());
+  return {
+    ...merged,
+    supportTelegramSupport: isLegacy
+      ? DEFAULT_STORE_SETTINGS.supportTelegramSupport
+      : rawSupport,
+  };
 }
 
 export function saveStoreSettings(settings: StoreSettings): void {

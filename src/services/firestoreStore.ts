@@ -20,6 +20,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_STORE_SETTINGS,
   LEGACY_PHONEPE_QR_PATHS,
+  LEGACY_SUPPORT_TELEGRAM_HANDLES,
 } from '../data/defaultStore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -327,10 +328,16 @@ export function subscribePublicStore(
           supportTelegram: String(
             d.supportTelegram ?? DEFAULT_STORE_SETTINGS.supportTelegram
           ),
-          supportTelegramSupport: String(
-            d.supportTelegramSupport ??
-              DEFAULT_STORE_SETTINGS.supportTelegramSupport
-          ),
+          supportTelegramSupport: (() => {
+            const raw = String(d.supportTelegramSupport ?? '').trim();
+            if (
+              !raw ||
+              LEGACY_SUPPORT_TELEGRAM_HANDLES.includes(raw.toLowerCase())
+            ) {
+              return DEFAULT_STORE_SETTINGS.supportTelegramSupport;
+            }
+            return raw;
+          })(),
           adminPasscode: DEFAULT_STORE_SETTINGS.adminPasscode,
         },
         true

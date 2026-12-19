@@ -1677,7 +1677,7 @@ export function AdminPanel({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Telegram Support
+                Customer Support Telegram
               </label>
               <input
                 type="text"
@@ -1688,7 +1688,7 @@ export function AdminPanel({
                     supportTelegramSupport: e.target.value,
                   })
                 }
-                placeholder="@support_handle or https://t.me/..."
+                placeholder="@WinGoProAdmin or https://t.me/..."
                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
               />
             </div>
@@ -1829,7 +1829,7 @@ export function AdminPanel({
             <PaymentQrBox
               customQrUrl={paymentDraft.nayapayQrUrl}
               qrValue={paymentDraft.nayapayNumber}
-              label="NayaPay"
+              label="NayaPay · Pakistani"
               compact
             />
           </div>
@@ -1978,7 +1978,7 @@ export function AdminPanel({
                 paymentDraft.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
               }
               qrValue={paymentDraft.phonepeUpiId || 'koderma72569440371@axl'}
-              label="PhonePe"
+              label="PhonePe · Indian"
               compact
             />
           </div>
@@ -2119,7 +2119,7 @@ export function AdminPanel({
             <PaymentQrBox
               customQrUrl={paymentDraft.usdtQrUrl}
               qrValue={paymentDraft.usdtAddress}
-              label="USDT"
+              label="USDT · All World"
               compact
             />
           </div>

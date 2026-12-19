@@ -216,8 +216,8 @@ export function PaymentQrBox({
         compact ? 'p-3' : 'p-4'
       }`}
     >
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 mb-2">
-        <QrCode className="w-3.5 h-3.5 text-violet-700" />
+      <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 mb-2 leading-tight">
+        <QrCode className="w-3.5 h-3.5 text-violet-700 shrink-0" />
         <span>Scan {label} QR</span>
       </div>
 

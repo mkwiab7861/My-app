@@ -227,26 +227,39 @@ export function CheckoutView({
               {(['NayaPay', 'PhonePe', 'USDT'] as PaymentMethod[]).map(
                 (method) => {
                   const active = paymentMethod === method;
+                  const regionLabel =
+                    method === 'NayaPay'
+                      ? 'Pakistani'
+                      : method === 'PhonePe'
+                      ? 'Indian'
+                      : 'All World';
                   return (
                     <button
                       key={method}
                       type="button"
                       onClick={() => setPaymentMethod(method)}
-                      className={`min-h-[46px] px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold border transition-all flex items-center justify-center gap-1.5 ${
+                      className={`min-h-[54px] px-2 sm:px-3 py-1.5 rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 ${
                         active
                           ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {method === 'USDT' ? (
-                        <Wallet className="w-4 h-4 shrink-0" />
-                      ) : method === 'PhonePe' ? (
-                        <IndianRupee className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <CreditCard className="w-4 h-4 shrink-0" />
-                      )}
-                      <span className="truncate">
-                        {method === 'PhonePe' ? 'PhonePe (INR)' : method}
+                      <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
+                        {method === 'USDT' ? (
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                        ) : method === 'PhonePe' ? (
+                          <IndianRupee className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{method}</span>
+                      </span>
+                      <span
+                        className={`text-[10px] sm:text-[11px] font-medium leading-tight ${
+                          active ? 'text-violet-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {regionLabel}
                       </span>
                     </button>
                   );
@@ -261,7 +274,7 @@ export function CheckoutView({
                   <PaymentQrBox
                     customQrUrl={paymentSettings.nayapayQrUrl}
                     qrValue={paymentSettings.nayapayNumber}
-                    label="NayaPay"
+                    label="NayaPay · Pakistani"
                     subtitle={`${paymentSettings.nayapayTitle} · ${paymentSettings.nayapayNumber}`}
                   />
                   <div className="flex-1 w-full space-y-3">
@@ -321,7 +334,7 @@ export function CheckoutView({
                     qrValue={
                       paymentSettings.phonepeUpiId || 'koderma72569440371@axl'
                     }
-                    label="PhonePe (INR)"
+                    label="PhonePe · Indian"
                     subtitle={
                       paymentSettings.phonepeTitle ||
                       'Basanti Devi (PhonePe UPI)'
@@ -426,7 +439,7 @@ export function CheckoutView({
                   <PaymentQrBox
                     customQrUrl={paymentSettings.usdtQrUrl}
                     qrValue={paymentSettings.usdtAddress}
-                    label="USDT"
+                    label="USDT · All World"
                     subtitle={paymentSettings.usdtNetwork}
                   />
                   <div className="flex-1 w-full space-y-3 min-w-0">

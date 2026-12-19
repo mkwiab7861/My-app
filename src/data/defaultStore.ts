@@ -8,9 +8,15 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog',
   supportPhone: '',
   supportTelegram: '@AsifWingoExpert',
-  supportTelegramSupport: '@AsifWingoSupport',
+  supportTelegramSupport: '@WinGoProAdmin',
   adminPasscode: '1234',
 };
+
+export const LEGACY_SUPPORT_TELEGRAM_HANDLES = [
+  '@asifwingosupport',
+  'asifwingosupport',
+  'https://t.me/asifwingosupport',
+];
 
 export const DEFAULT_PHONEPE_QR_PATH =
   '/assets/aistudio/phonepe_qr_koderma_clean.png';

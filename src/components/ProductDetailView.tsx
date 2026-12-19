@@ -339,7 +339,7 @@ export function ProductDetailView({
                   <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
                     <CreditCard className="w-3.5 h-3.5 text-violet-700 shrink-0" />
                     <span>
-                      Pay via <strong>NayaPay</strong>, <strong>PhonePe (INR)</strong> or <strong>USDT</strong> · Instant TID verification
+                      Pay via <strong>NayaPay (Pakistani)</strong>, <strong>PhonePe (Indian)</strong> or <strong>USDT (All World)</strong> · Instant TID verification
                     </span>
                   </p>
                 </div>
@@ -387,7 +387,7 @@ export function ProductDetailView({
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
               {!product.isFree && (
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  How to pay: Tap <strong>Pay &amp; Buy Now</strong> above → choose NayaPay (PKR), PhonePe QR (auto-converted INR), or USDT → submit Transaction ID (TID) to unlock instant access.
+                  How to pay: Tap <strong>Pay &amp; Buy Now</strong> above → choose NayaPay (Pakistani · PKR), PhonePe QR (Indian · INR), or USDT (All World) → submit Transaction ID (TID) to unlock instant access.
                 </p>
               )}
 
