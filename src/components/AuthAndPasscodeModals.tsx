@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth';
 import { Eye, EyeOff, Lock, ShieldCheck, UserPlus, X } from 'lucide-react';
-import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
+import { auth, googleProvider } from '../firebase';
 import {
   normalizeUsername,
   registerMemberWithPassword,
@@ -279,7 +279,7 @@ export function PasscodeModal({
   onSuccess,
 }: PasscodeModalProps) {
   const [code, setCode] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState(ADMIN_EMAIL);
+  const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [showEmailLogin, setShowEmailLogin] = useState(false);
   const [error, setError] = useState('');
@@ -289,7 +289,7 @@ export function PasscodeModal({
     if (!open) return;
     setError('');
     setCode('');
-    setOwnerEmail(ADMIN_EMAIL);
+    setOwnerEmail('');
     setOwnerPassword('');
     setShowEmailLogin(false);
     const onKey = (e: KeyboardEvent) => {
@@ -333,7 +333,7 @@ export function PasscodeModal({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!isAdminAccount) {
-      setError(`Please sign in with owner account (${ADMIN_EMAIL}) first.`);
+      setError('Please sign in with the authorized store owner Google account.');
       return;
     }
     if (code.trim() === expectedPasscode) {
@@ -380,11 +380,7 @@ export function PasscodeModal({
         {!isAdminAccount ? (
           <div className="space-y-3">
             <p className="text-xs text-slate-600 leading-relaxed">
-              Sign in with the store owner account (
-              <span className="font-mono font-semibold text-slate-800">
-                {ADMIN_EMAIL}
-              </span>
-              ) to manage products, orders, and members.
+              Sign in with the authorized store owner Google account to manage products, orders, and members.
             </p>
             {error && (
               <p className="text-xs font-medium text-red-600 break-words">

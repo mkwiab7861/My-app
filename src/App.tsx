@@ -333,10 +333,11 @@ export default function App() {
       try {
         const search = new URLSearchParams(window.location.search);
         const hash = (window.location.hash || '').toLowerCase();
-        if (
-          search.get('owner') === '1' ||
-          hash === '#admin' ||
-          hash === '#v=admin'
+        if (search.get('owner') === '1') {
+          setPasscodeModalOpen(true);
+        } else if (
+          isAdminAccount &&
+          (hash === '#admin' || hash === '#v=admin')
         ) {
           setPasscodeModalOpen(true);
         }
@@ -347,7 +348,7 @@ export default function App() {
     checkOwnerTrigger();
     window.addEventListener('hashchange', checkOwnerTrigger);
     return () => window.removeEventListener('hashchange', checkOwnerTrigger);
-  }, []);
+  }, [isAdminAccount]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -372,11 +373,13 @@ export default function App() {
     }
   }, [storeHydrated, initialNav.scrollY]);
 
-  // Redirect away from admin only after auth resolves and user isn't admin (and prompt owner login)
+  // Redirect away from admin silently for non-owners; prompt passcode only for verified owner
   useEffect(() => {
     if (!authReady) return;
     if (currentView === 'admin' && (!isAdminAccount || !adminUnlocked)) {
-      setPasscodeModalOpen(true);
+      if (isAdminAccount) {
+        setPasscodeModalOpen(true);
+      }
       setCurrentView('catalog');
     }
   }, [authReady, currentView, isAdminAccount, adminUnlocked]);
@@ -1518,17 +1521,19 @@ export default function App() {
             >
               My Orders
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                isAdminAccount && adminUnlocked
-                  ? navigateTo('admin')
-                  : setPasscodeModalOpen(true)
-              }
-              className="hover:text-slate-900 transition-colors"
-            >
-              {isAdminAccount && adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
-            </button>
+            {isAdminAccount && (
+              <button
+                type="button"
+                onClick={() =>
+                  adminUnlocked
+                    ? navigateTo('admin')
+                    : setPasscodeModalOpen(true)
+                }
+                className="hover:text-slate-900 transition-colors"
+              >
+                {adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
