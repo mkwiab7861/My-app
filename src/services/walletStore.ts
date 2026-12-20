@@ -373,6 +373,11 @@ function mapWalletTx(docId: string, d: Record<string, unknown>): WalletTransacti
         : undefined,
     method: d.method as WalletTxMethod,
     reference: d.reference ? String(d.reference) : undefined,
+    paymentScreenshotUrl:
+      typeof d.paymentScreenshotUrl === 'string' &&
+      d.paymentScreenshotUrl.startsWith('data:image/')
+        ? d.paymentScreenshotUrl
+        : undefined,
     accountName: d.accountName ? String(d.accountName) : undefined,
     note: d.note ? String(d.note) : undefined,
     sourceOrderId: d.sourceOrderId ? String(d.sourceOrderId) : undefined,
@@ -495,6 +500,7 @@ export async function submitDepositRequest(input: {
   amountUsdt?: number;
   method: 'NayaPay' | 'PhonePe' | 'USDT';
   reference: string;
+  paymentScreenshotUrl?: string;
 }): Promise<string> {
   const txId = generateWalletTxId();
   const cleanAmount = Math.round(Number(input.amountInr) || 0);
@@ -521,6 +527,14 @@ export async function submitDepositRequest(input: {
   if (input.user.contact) docData.userContact = clampStr(input.user.contact, 120);
   if (typeof input.amountUsdt === 'number' && input.amountUsdt > 0) {
     docData.amountUsdt = Math.round(input.amountUsdt * 100) / 100;
+  }
+  const rawProof = (input.paymentScreenshotUrl || '').trim();
+  if (
+    rawProof &&
+    rawProof.length <= 140000 &&
+    /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(rawProof)
+  ) {
+    docData.paymentScreenshotUrl = rawProof;
   }
 
   batch.set(doc(db, 'wallet_transactions', txId), docData);

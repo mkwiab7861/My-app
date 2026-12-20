@@ -63,6 +63,11 @@ import { checkOrderAlertStatus } from '../utils/orderAlerts';
 import { AdminSupportInbox } from './AdminSupportInbox';
 import { AdminWalletAndReferralTab } from './AdminWalletAndReferralTab';
 import { PaymentQrBox } from './PaymentQrBox';
+import {
+  PaymentScreenshotLightbox,
+  PaymentScreenshotThumbButton,
+  ScreenshotLightboxTarget,
+} from './PaymentScreenshotProof';
 import { ResilientImage } from './ResilientImage';
 
 interface AdminPanelProps {
@@ -160,6 +165,8 @@ export function AdminPanel({
   const [activeTab, setActiveTab] = useState<AdminTab>(() => loadAdminTab());
   const [memberSearch, setMemberSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const [screenshotTarget, setScreenshotTarget] =
+    useState<ScreenshotLightboxTarget | null>(null);
   const [emailAlertsConfigured, setEmailAlertsConfigured] = useState<
     boolean | null
   >(null);
@@ -909,6 +916,32 @@ export function AdminPanel({
                           {order.transactionId}
                         </strong>
                       </p>
+                      {order.paymentScreenshotUrl && (
+                        <div className="mt-2.5">
+                          <PaymentScreenshotThumbButton
+                            imageUrl={order.paymentScreenshotUrl}
+                            label="View Payment Screenshot"
+                            onClick={() =>
+                              setScreenshotTarget({
+                                title: `Order ${order.id}`,
+                                subtitle: `${order.buyerName}${displayUsername ? ` (@${displayUsername})` : ''} · ${order.paymentMethod}`,
+                                imageUrl: order.paymentScreenshotUrl!,
+                                amountLabel: order.amountPaid,
+                                referenceLabel: `TID: ${order.transactionId}`,
+                                statusLabel: order.status,
+                                approveLabel: 'Verify & Approve Order',
+                                onApprove: !isApproved
+                                  ? () =>
+                                      onUpdateOrderStatus(
+                                        order,
+                                        'Verified / Approved'
+                                      )
+                                  : undefined,
+                              })
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -2537,6 +2570,11 @@ export function AdminPanel({
           </div>
         </div>
       )}
+
+      <PaymentScreenshotLightbox
+        target={screenshotTarget}
+        onClose={() => setScreenshotTarget(null)}
+      />
     </section>
   );
 }

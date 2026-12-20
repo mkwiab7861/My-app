@@ -409,13 +409,11 @@ export default function App() {
     }
   }, [storeHydrated, initialNav.scrollY]);
 
-  // Redirect away from admin silently for non-owners; prompt passcode only for verified owner
+  // Redirect away from admin until verified owner unlocks it; prompt owner sign-in/passcode modal
   useEffect(() => {
     if (!authReady) return;
     if (currentView === 'admin' && (!isAdminAccount || !adminUnlocked)) {
-      if (isAdminAccount) {
-        setPasscodeModalOpen(true);
-      }
+      setPasscodeModalOpen(true);
       setCurrentView('catalog');
     }
   }, [authReady, currentView, isAdminAccount, adminUnlocked]);
@@ -983,6 +981,7 @@ export default function App() {
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
+    paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
@@ -1026,6 +1025,7 @@ export default function App() {
           paymentMethod: payload.paymentMethod,
           amountPaid: payload.amountPaid,
           transactionId: payload.transactionId,
+          paymentScreenshotUrl: payload.paymentScreenshotUrl || undefined,
           totalPkr: payload.totalPkr,
           totalUsdt: payload.totalUsdt,
           items: payload.items.map((item) => ({ ...item, downloadUrl: '' })),
@@ -1738,6 +1738,14 @@ export default function App() {
         open={authModalOpen}
         referral={activeReferral}
         onClose={() => setAuthModalOpen(false)}
+        onOpenOwnerLogin={
+          !isAdminAccount
+            ? () => {
+                setAuthModalOpen(false);
+                setPasscodeModalOpen(true);
+              }
+            : undefined
+        }
         onSuccess={(profile, mode) => {
           setMemberUser(profile);
           showToast(

@@ -299,6 +299,11 @@ function mapOrderDoc(docId: string, d: Record<string, unknown>): Order {
     paymentMethod: d.paymentMethod as PaymentMethod,
     amountPaid: String(d.amountPaid || ''),
     transactionId: String(d.transactionId || ''),
+    paymentScreenshotUrl:
+      typeof d.paymentScreenshotUrl === 'string' &&
+      d.paymentScreenshotUrl.startsWith('data:image/')
+        ? d.paymentScreenshotUrl
+        : undefined,
     totalPkr: Number(d.totalPkr || 0),
     totalUsdt: Number(d.totalUsdt || 0),
     items: Array.isArray(d.items) ? (d.items as OrderItem[]) : [],
@@ -1376,6 +1381,7 @@ export async function createOrderInFirestore(
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
+    paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
@@ -1423,6 +1429,14 @@ export async function createOrderInFirestore(
     const cleanUsername = clampStr(payload.buyerUsername, 40);
     if (cleanEmail) orderDoc.buyerEmail = cleanEmail;
     if (cleanUsername) orderDoc.buyerUsername = cleanUsername;
+    const rawProof = (payload.paymentScreenshotUrl || '').trim();
+    if (
+      rawProof &&
+      rawProof.length <= 140000 &&
+      /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(rawProof)
+    ) {
+      orderDoc.paymentScreenshotUrl = rawProof;
+    }
     const cleanRefCode = clampStr(payload.referredByCode, 40).toLowerCase();
     const cleanRefUid = clampStr(payload.referredByUserId, 128);
     if (cleanRefCode && cleanRefUid && cleanRefUid !== uid) {

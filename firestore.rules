@@ -142,8 +142,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'userId', 'buyerName', 'buyerContact', 'buyerEmail', 'buyerUsername',
-          'paymentMethod', 'amountPaid', 'transactionId', 'totalPkr', 'totalUsdt',
-          'items', 'status', 'referredByCode', 'referredByUserId',
+          'paymentMethod', 'amountPaid', 'transactionId', 'paymentScreenshotUrl',
+          'totalPkr', 'totalUsdt', 'items', 'status', 'referredByCode', 'referredByUserId',
           'referralCommissionInr', 'referralCredited', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -155,6 +155,7 @@ service cloud.firestore {
         data.paymentMethod in ['NayaPay', 'PhonePe', 'USDT', 'JazzCash', 'Easypaisa'] &&
         data.amountPaid is string && data.amountPaid.size() >= 1 && data.amountPaid.size() <= 60 &&
         data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 120 &&
+        (!('paymentScreenshotUrl' in data) || (data.paymentScreenshotUrl is string && data.paymentScreenshotUrl.size() <= 140000 && data.paymentScreenshotUrl.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$'))) &&
         data.totalPkr is number && data.totalPkr >= 0 &&
         data.totalUsdt is number && data.totalUsdt >= 0 &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
@@ -368,7 +369,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'userId', 'username', 'userName', 'userContact',
           'type', 'status', 'direction', 'amountInr', 'amountUsdt',
-          'method', 'reference', 'accountName', 'note',
+          'method', 'reference', 'paymentScreenshotUrl', 'accountName', 'note',
           'sourceOrderId', 'createdAt', 'updatedAt'
         ]) &&
         isWalletTxId(data.id) &&
@@ -383,6 +384,7 @@ service cloud.firestore {
         (!('amountUsdt' in data) || (data.amountUsdt is number && data.amountUsdt >= 0 && data.amountUsdt <= 100000)) &&
         data.method in ['NayaPay', 'PhonePe', 'USDT', 'UPI', 'Referral', 'Admin'] &&
         (!('reference' in data) || (data.reference is string && data.reference.size() <= 160)) &&
+        (!('paymentScreenshotUrl' in data) || (data.paymentScreenshotUrl is string && data.paymentScreenshotUrl.size() <= 140000 && data.paymentScreenshotUrl.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$'))) &&
         (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100)) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
         (!('sourceOrderId' in data) || (data.sourceOrderId is string && data.sourceOrderId.size() <= 128)) &&

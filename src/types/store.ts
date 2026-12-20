@@ -146,6 +146,7 @@ export interface Order {
   paymentMethod: PaymentMethod;
   amountPaid: string;
   transactionId: string;
+  paymentScreenshotUrl?: string;
   totalPkr: number;
   totalUsdt: number;
   items: OrderItem[];
@@ -290,6 +291,7 @@ export interface WalletTransaction {
   amountUsdt?: number;
   method: WalletTxMethod;
   reference?: string;
+  paymentScreenshotUrl?: string;
   accountName?: string;
   note?: string;
   sourceOrderId?: string;

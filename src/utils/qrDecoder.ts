@@ -209,3 +209,57 @@ export async function compressProductImageForStorage(
     'Image file is too large to compress. Please choose a smaller image or paste an image URL.'
   );
 }
+
+export async function compressPaymentScreenshot(
+  file: File,
+  maxChars = 135000
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please upload an image file (JPG, PNG, or WebP).');
+  }
+  const img = await loadImageFromFile(file);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h) {
+    throw new Error('Selected screenshot is empty or invalid.');
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas is not supported in this browser.');
+  }
+
+  const maxSides = [1080, 900, 760, 640, 520, 420];
+  const attempts: Array<{ mime: string; quality: number }> = [
+    { mime: 'image/webp', quality: 0.8 },
+    { mime: 'image/webp', quality: 0.66 },
+    { mime: 'image/webp', quality: 0.52 },
+    { mime: 'image/jpeg', quality: 0.78 },
+    { mime: 'image/jpeg', quality: 0.62 },
+    { mime: 'image/jpeg', quality: 0.48 },
+  ];
+
+  for (const maxSide of maxSides) {
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    for (const { mime, quality } of attempts) {
+      const dataUrl = canvas.toDataURL(mime, quality);
+      if (
+        /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(dataUrl) &&
+        dataUrl.length <= maxChars
+      ) {
+        return dataUrl;
+      }
+    }
+  }
+
+  throw new Error(
+    'Screenshot is too large to compress. Please crop or choose a smaller screenshot.'
+  );
+}

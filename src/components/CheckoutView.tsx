@@ -24,6 +24,7 @@ import {
 } from '../types/store';
 import { loadCheckoutDraft, saveCheckoutDraft } from '../utils/storage';
 import { PaymentQrBox } from './PaymentQrBox';
+import { PaymentScreenshotUploader } from './PaymentScreenshotProof';
 
 interface CheckoutViewProps {
   items: OrderItem[];
@@ -41,6 +42,7 @@ interface CheckoutViewProps {
     paymentMethod: PaymentMethod;
     amountPaid: string;
     transactionId: string;
+    paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
@@ -99,6 +101,7 @@ export function CheckoutView({
   const [transactionId, setTransactionId] = useState(
     () => initialDraft.transactionId || ''
   );
+  const [paymentScreenshotUrl, setPaymentScreenshotUrl] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -185,6 +188,7 @@ export function CheckoutView({
       paymentMethod,
       amountPaid: amountPaid.trim(),
       transactionId: transactionId.trim(),
+      paymentScreenshotUrl: paymentScreenshotUrl || undefined,
       totalPkr,
       totalUsdt,
       items,
@@ -636,6 +640,13 @@ export function CheckoutView({
                 />
               </div>
             </div>
+
+            <PaymentScreenshotUploader
+              value={paymentScreenshotUrl}
+              onChange={setPaymentScreenshotUrl}
+              label="Upload Payment Screenshot (Recommended)"
+              helperText="Attach your NayaPay, PhonePe, or USDT payment screenshot so the admin can view & approve your order quickly."
+            />
 
             <button
               type="submit"

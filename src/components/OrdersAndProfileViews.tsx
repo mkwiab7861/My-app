@@ -21,6 +21,11 @@ import {
   UserProfile,
 } from '../types/store';
 import { normalizeDownloadUrl } from '../utils/storage';
+import {
+  PaymentScreenshotLightbox,
+  PaymentScreenshotThumbButton,
+  ScreenshotLightboxTarget,
+} from './PaymentScreenshotProof';
 
 interface OrdersViewProps {
   orders: Order[];
@@ -39,6 +44,8 @@ export function OrdersView({
   onBackToCatalog,
   onDownloadItem,
 }: OrdersViewProps) {
+  const [screenshotTarget, setScreenshotTarget] =
+    useState<ScreenshotLightboxTarget | null>(null);
   const telegramBase = (
     storeSettings.supportTelegramSupport ||
     storeSettings.supportTelegram ||
@@ -158,6 +165,25 @@ export function OrdersView({
                   </div>
                 </div>
 
+                {order.paymentScreenshotUrl && (
+                  <div>
+                    <PaymentScreenshotThumbButton
+                      imageUrl={order.paymentScreenshotUrl}
+                      label="View Attached Screenshot"
+                      onClick={() =>
+                        setScreenshotTarget({
+                          title: `Order ${order.id}`,
+                          subtitle: `${order.paymentMethod} · ${order.status}`,
+                          imageUrl: order.paymentScreenshotUrl!,
+                          amountLabel: order.amountPaid,
+                          referenceLabel: `TID: ${order.transactionId}`,
+                          statusLabel: order.status,
+                        })
+                      }
+                    />
+                  </div>
+                )}
+
                 {/* Items & Unlocked Downloads */}
                 <div className="space-y-2.5">
                   {order.items.map((item) => {
@@ -246,6 +272,11 @@ export function OrdersView({
           })}
         </div>
       )}
+
+      <PaymentScreenshotLightbox
+        target={screenshotTarget}
+        onClose={() => setScreenshotTarget(null)}
+      />
     </section>
   );
 }

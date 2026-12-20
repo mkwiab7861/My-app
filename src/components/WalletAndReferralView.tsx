@@ -34,6 +34,12 @@ import {
   submitWithdrawRequest,
 } from '../services/walletStore';
 import { PaymentQrBox } from './PaymentQrBox';
+import {
+  PaymentScreenshotLightbox,
+  PaymentScreenshotThumbButton,
+  PaymentScreenshotUploader,
+  ScreenshotLightboxTarget,
+} from './PaymentScreenshotProof';
 
 interface WalletAndReferralViewProps {
   user: UserProfile | null;
@@ -70,7 +76,10 @@ export function WalletAndReferralView({
   const [depositMethod, setDepositMethod] = useState<'NayaPay' | 'PhonePe' | 'USDT'>('PhonePe');
   const [depositAmount, setDepositAmount] = useState('');
   const [depositRef, setDepositRef] = useState('');
+  const [depositScreenshotUrl, setDepositScreenshotUrl] = useState('');
   const [depositing, setDepositing] = useState(false);
+  const [lightboxTarget, setLightboxTarget] =
+    useState<ScreenshotLightboxTarget | null>(null);
 
   // Withdraw form
   const [withdrawMethod, setWithdrawMethod] = useState<'NayaPay' | 'UPI' | 'PhonePe' | 'USDT'>('UPI');
@@ -170,9 +179,11 @@ export function WalletAndReferralView({
         amountUsdt: depositMethod === 'USDT' ? depositApproxUsdt : undefined,
         method: depositMethod,
         reference: depositRef.trim(),
+        paymentScreenshotUrl: depositScreenshotUrl || undefined,
       });
       setDepositAmount('');
       setDepositRef('');
+      setDepositScreenshotUrl('');
       onNotify(`Deposit request ${txId} submitted for verification!`);
     } catch (err) {
       onNotify(
@@ -846,6 +857,13 @@ export function WalletAndReferralView({
                 </div>
               </div>
 
+              <PaymentScreenshotUploader
+                value={depositScreenshotUrl}
+                onChange={setDepositScreenshotUrl}
+                label="Upload Payment Screenshot (Recommended)"
+                helperText="Attach your NayaPay, PhonePe, or USDT payment screenshot so the admin can view & approve your deposit faster."
+              />
+
               <button
                 type="submit"
                 disabled={depositing}
@@ -1054,6 +1072,26 @@ export function WalletAndReferralView({
                             {tx.note}
                           </p>
                         )}
+                        {tx.paymentScreenshotUrl && (
+                          <div className="mt-2">
+                            <PaymentScreenshotThumbButton
+                              imageUrl={tx.paymentScreenshotUrl}
+                              label="View Screenshot"
+                              onClick={() =>
+                                setLightboxTarget({
+                                  title: `Deposit ${tx.id}`,
+                                  subtitle: `${tx.method} · ${tx.status}`,
+                                  imageUrl: tx.paymentScreenshotUrl!,
+                                  amountLabel: `₹${tx.amountInr.toLocaleString('en-IN')} INR`,
+                                  referenceLabel: tx.reference
+                                    ? `Ref: ${tx.reference}`
+                                    : undefined,
+                                  statusLabel: tx.status,
+                                })
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
                       <span
                         className={`font-mono font-bold text-sm tabular-nums shrink-0 ${
@@ -1075,6 +1113,11 @@ export function WalletAndReferralView({
           </div>
         </div>
       )}
+
+      <PaymentScreenshotLightbox
+        target={lightboxTarget}
+        onClose={() => setLightboxTarget(null)}
+      />
     </section>
   );
 }

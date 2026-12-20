@@ -151,8 +151,30 @@ export function TopBarAndDrawer({
             </button>
           </div>
 
-          {/* Right: Cart Button + Sign In / Account Button */}
+          {/* Right: Owner Admin Button (owner only) + Cart Button + Sign In / Account Button */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {isAdminAccount && (
+              <button
+                type="button"
+                onClick={() =>
+                  adminUnlocked ? handleNav('admin') : onRequestAdmin()
+                }
+                aria-label="Open Admin Panel"
+                className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
+                  currentView === 'admin'
+                    ? 'bg-violet-700 text-white shadow-xs'
+                    : 'bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100'
+                }`}
+              >
+                {adminUnlocked ? (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>Admin</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenCart}
@@ -332,7 +354,7 @@ export function TopBarAndDrawer({
                       ) : (
                         <Lock className="w-4 h-4 text-slate-500 shrink-0" />
                       )}
-                      <span>Admin / Edit Mode</span>
+                      <span>Admin Panel</span>
                     </span>
                     <span className="text-[11px] opacity-75">
                       {adminUnlocked ? 'Open' : 'Locked'}

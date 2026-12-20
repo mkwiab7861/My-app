@@ -22,6 +22,11 @@ import {
   adminAdjustUserWallet,
   adminProcessWalletTransaction,
 } from '../services/walletStore';
+import {
+  PaymentScreenshotLightbox,
+  PaymentScreenshotThumbButton,
+  ScreenshotLightboxTarget,
+} from './PaymentScreenshotProof';
 
 interface AdminWalletAndReferralTabProps {
   referralSettings: ReferralSettings;
@@ -53,6 +58,8 @@ export function AdminWalletAndReferralTab({
   const [refSearch, setRefSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
+  const [screenshotTarget, setScreenshotTarget] =
+    useState<ScreenshotLightboxTarget | null>(null);
 
   // Manual adjustment state
   const [adjMemberId, setAdjMemberId] = useState('');
@@ -939,6 +946,34 @@ export function AdminWalletAndReferralTab({
                       {tx.note && (
                         <p className="text-xs text-slate-500 mt-0.5">{tx.note}</p>
                       )}
+                      {tx.paymentScreenshotUrl && (
+                        <div className="mt-2">
+                          <PaymentScreenshotThumbButton
+                            imageUrl={tx.paymentScreenshotUrl}
+                            label="View Payment Screenshot"
+                            onClick={() =>
+                              setScreenshotTarget({
+                                title: `Deposit ${tx.id}`,
+                                subtitle: `${tx.userName}${tx.username ? ` (@${tx.username})` : ''} · ${tx.method}`,
+                                imageUrl: tx.paymentScreenshotUrl!,
+                                amountLabel: `₹${tx.amountInr.toLocaleString('en-IN')} INR${
+                                  tx.method === 'NayaPay'
+                                    ? ` (Rs ${Math.round(tx.amountInr * inrRate).toLocaleString('en-PK')} PKR)`
+                                    : ''
+                                }`,
+                                referenceLabel: tx.reference
+                                  ? `Ref: ${tx.reference}`
+                                  : undefined,
+                                statusLabel: tx.status,
+                                approveLabel: 'Approve Deposit',
+                                onApprove: isPending
+                                  ? () => handleProcessTx(tx, 'Approved')
+                                  : undefined,
+                              })
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                     <div className="text-right shrink-0 tabular-nums">
                       <p
@@ -997,6 +1032,11 @@ export function AdminWalletAndReferralTab({
           </div>
         )}
       </div>
+
+      <PaymentScreenshotLightbox
+        target={screenshotTarget}
+        onClose={() => setScreenshotTarget(null)}
+      />
     </div>
   );
 }
