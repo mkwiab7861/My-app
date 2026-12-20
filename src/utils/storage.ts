@@ -54,6 +54,7 @@ export interface CheckoutDraft {
 
 export type AdminTabType =
   | 'orders'
+  | 'wallet'
   | 'support'
   | 'analytics'
   | 'members'
@@ -181,6 +182,7 @@ const VALID_VIEWS: AppView[] = [
   'detail',
   'checkout',
   'orders',
+  'wallet',
   'profile',
   'admin',
 ];
@@ -363,6 +365,7 @@ export function clearCheckoutDraft(): void {
 
 const VALID_ADMIN_TABS: AdminTabType[] = [
   'orders',
+  'wallet',
   'support',
   'analytics',
   'members',

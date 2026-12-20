@@ -143,7 +143,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'userId', 'buyerName', 'buyerContact', 'buyerEmail', 'buyerUsername',
           'paymentMethod', 'amountPaid', 'transactionId', 'totalPkr', 'totalUsdt',
-          'items', 'status', 'createdAt', 'updatedAt'
+          'items', 'status', 'referredByCode', 'referredByUserId',
+          'referralCommissionInr', 'referralCredited', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.userId) &&
@@ -159,6 +160,10 @@ service cloud.firestore {
         data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
         data.items[0] is map &&
         data.status in ['Pending Verification', 'Verified / Approved'] &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40)) &&
+        (!('referredByUserId' in data) || isValidId(data.referredByUserId)) &&
+        (!('referralCommissionInr' in data) || (data.referralCommissionInr is number && data.referralCommissionInr >= 0)) &&
+        (!('referralCredited' in data) || data.referralCredited is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -193,13 +198,19 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'name', 'contact', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'username', 'name', 'contact', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'name', 'contact', 'email', 'authProvider',
+          'referredByCode', 'referredByUserId', 'referredByName', 'createdAt', 'updatedAt'
+        ]) &&
         isValidId(data.uid) &&
         (!('username' in data) || (data.username is string && data.username.size() >= 2 && data.username.size() <= 40 && data.username.matches('^[a-z0-9_.]+$'))) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.contact is string && data.contact.size() <= 120 &&
         data.email is string && data.email.size() <= 160 &&
         data.authProvider in ['password', 'google'] &&
+        (!('referredByCode' in data) || isValidReferralCode(data.referredByCode)) &&
+        (!('referredByUserId' in data) || isValidId(data.referredByUserId)) &&
+        (!('referredByName' in data) || (data.referredByName is string && data.referredByName.size() <= 60)) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -271,6 +282,114 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isWalletTxId(id) {
+      return id is string && id.matches('^WTX-[0-9]{6}-[a-f0-9]{8}$');
+    }
+
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 30 && code.matches('^[a-z0-9_.]+$');
+    }
+
+    function isValidReferralSettings(data) {
+      return data.keys().hasAll(['enabled', 'commissionPercent', 'minDepositInr', 'minWithdrawInr', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'commissionPercent', 'minDepositInr', 'minWithdrawInr', 'publicSiteUrl', 'note', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.minDepositInr is number && data.minDepositInr >= 1 && data.minDepositInr <= 100000 &&
+        data.minWithdrawInr is number && data.minWithdrawInr >= 1 && data.minWithdrawInr <= 100000 &&
+        (!('publicSiteUrl' in data) || (data.publicSiteUrl is string && data.publicSiteUrl.size() <= 240)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidReferralCodeEntry(data) {
+      return data.keys().hasAll(['code', 'referrerUserId', 'referrerName', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'referrerUserId', 'referrerName', 'createdAt']) &&
+        isValidReferralCode(data.code) &&
+        isValidId(data.referrerUserId) &&
+        data.referrerName is string && data.referrerName.size() >= 1 && data.referrerName.size() <= 60 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll([
+          'referredUserId', 'referredName', 'referralCode', 'referrerUserId',
+          'ordersCount', 'totalOrderInr', 'totalCommissionInr', 'joinedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'referredUserId', 'referredUsername', 'referredName', 'referralCode', 'referrerUserId',
+          'ordersCount', 'totalOrderInr', 'totalCommissionInr', 'joinedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.referredUserId) &&
+        (!('referredUsername' in data) || (data.referredUsername is string && data.referredUsername.size() <= 40)) &&
+        data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 60 &&
+        isValidReferralCode(data.referralCode) &&
+        isValidId(data.referrerUserId) &&
+        data.ordersCount is int && data.ordersCount >= 0 &&
+        data.totalOrderInr is number && data.totalOrderInr >= 0 &&
+        data.totalCommissionInr is number && data.totalCommissionInr >= 0 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWalletSummary(data) {
+      return data.keys().hasAll([
+          'userId', 'balanceInr', 'totalDepositedInr',
+          'totalWithdrawnInr', 'totalReferralEarnedInr',
+          'referralCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'balanceInr', 'totalDepositedInr',
+          'totalWithdrawnInr', 'totalReferralEarnedInr',
+          'referralCount', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.balanceInr is number && data.balanceInr >= 0 &&
+        data.totalDepositedInr is number && data.totalDepositedInr >= 0 &&
+        data.totalWithdrawnInr is number && data.totalWithdrawnInr >= 0 &&
+        data.totalReferralEarnedInr is number && data.totalReferralEarnedInr >= 0 &&
+        data.referralCount is int && data.referralCount >= 0 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWalletTxRef(data) {
+      return data.keys().hasAll(['txId', 'userId', 'createdAt']) &&
+        data.keys().hasOnly(['txId', 'userId', 'createdAt']) &&
+        isValidId(data.txId) &&
+        isValidId(data.userId) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'type', 'status',
+          'direction', 'amountInr', 'method', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'username', 'userName', 'userContact',
+          'type', 'status', 'direction', 'amountInr', 'amountUsdt',
+          'method', 'reference', 'accountName', 'note',
+          'sourceOrderId', 'createdAt', 'updatedAt'
+        ]) &&
+        isWalletTxId(data.id) &&
+        isValidId(data.userId) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 40)) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        (!('userContact' in data) || (data.userContact is string && data.userContact.size() <= 120)) &&
+        data.type in ['deposit', 'withdraw', 'referral_commission', 'admin_adjustment'] &&
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        data.direction in ['credit', 'debit'] &&
+        data.amountInr is number && data.amountInr > 0 && data.amountInr <= 1000000 &&
+        (!('amountUsdt' in data) || (data.amountUsdt is number && data.amountUsdt >= 0 && data.amountUsdt <= 100000)) &&
+        data.method in ['PhonePe', 'USDT', 'UPI', 'Referral', 'Admin'] &&
+        (!('reference' in data) || (data.reference is string && data.reference.size() <= 160)) &&
+        (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        (!('sourceOrderId' in data) || (data.sourceOrderId is string && data.sourceOrderId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
     // Store public settings & payment details
     match /store/settings {
       allow get: if true;
@@ -280,6 +399,27 @@ service cloud.firestore {
     match /store/payments {
       allow get: if true;
       allow create, update: if isAdmin() && isValidPaymentSettings(incoming());
+    }
+
+    match /store/referral_settings {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidReferralSettings(incoming());
+    }
+
+    // Non-PII public referral code lookup (exact get only; no public list)
+    match /referral_codes/{code} {
+      allow get: if isValidReferralCode(code);
+      allow list: if isAdmin();
+      allow create: if isValidReferralCode(code) &&
+        isValidReferralCodeEntry(incoming()) &&
+        incoming().code == code &&
+        exists(/databases/$(database)/documents/users/$(incoming().referrerUserId)) &&
+        (
+          isAdmin() ||
+          (isSignedIn() && incoming().referrerUserId == request.auth.uid) ||
+          isVaultId(incoming().referrerUserId)
+        );
+      allow update, delete: if isAdmin();
     }
 
     // Public catalog (free downloads allowed directly; paid download URLs stripped)
@@ -327,6 +467,9 @@ service cloud.firestore {
         incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
         (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&
+        (!('referralCredited' in incoming()) || incoming().referralCredited == false) &&
+        (!('referralCommissionInr' in incoming()) || incoming().referralCommissionInr == 0) &&
+        (!('referredByUserId' in incoming()) || incoming().referredByUserId != incoming().userId) &&
         (
           (isSignedIn() && incoming().userId == request.auth.uid &&
             exists(/databases/$(database)/documents/users/$(incoming().userId))) ||
@@ -341,7 +484,9 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'items', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'items', 'referralCommissionInr', 'referralCredited', 'updatedAt'
+        ]);
       allow delete: if isAdmin() && isValidId(orderId);
     }
 
@@ -367,6 +512,10 @@ service cloud.firestore {
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
         incoming().createdAt == request.time &&
+        (!('referredByUserId' in incoming()) || (
+          incoming().referredByUserId != userId &&
+          exists(/databases/$(database)/documents/users/$(incoming().referredByUserId))
+        )) &&
         (
           (isSignedIn() && request.auth.uid == userId) ||
           (isVaultId(userId) &&
@@ -403,6 +552,134 @@ service cloud.firestore {
             isVaultId(userId)
           );
       }
+
+      match /wallet/{summaryId} {
+        allow get: if isValidId(userId) && summaryId == 'summary' && (
+          isAdmin() ||
+          isVaultId(userId) ||
+          (isSignedIn() && request.auth.uid == userId)
+        );
+        allow list: if isAdmin();
+        allow create: if isValidId(userId) && summaryId == 'summary' &&
+          isValidWalletSummary(incoming()) &&
+          incoming().userId == userId &&
+          (
+            isAdmin() ||
+            (
+              incoming().balanceInr == 0 &&
+              incoming().totalDepositedInr == 0 &&
+              incoming().totalWithdrawnInr == 0 &&
+              incoming().totalReferralEarnedInr == 0 &&
+              incoming().referralCount == 0 &&
+              (
+                (isSignedIn() && request.auth.uid == userId) ||
+                isVaultId(userId)
+              )
+            )
+          );
+        allow update: if isAdmin() && isValidId(userId) && summaryId == 'summary' &&
+          isValidWalletSummary(incoming()) &&
+          incoming().userId == existing().userId;
+        allow delete: if isAdmin();
+      }
+
+      match /wallet_refs/{txId} {
+        allow get, list: if isValidId(userId) && (
+          isAdmin() ||
+          isVaultId(userId) ||
+          (isSignedIn() && request.auth.uid == userId)
+        );
+        allow create: if isValidId(userId) && isWalletTxId(txId) &&
+          isValidWalletTxRef(incoming()) &&
+          incoming().txId == txId &&
+          incoming().userId == userId &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          existsAfter(/databases/$(database)/documents/wallet_transactions/$(txId)) &&
+          (
+            isAdmin() ||
+            (isSignedIn() && request.auth.uid == userId) ||
+            isVaultId(userId)
+          );
+        allow delete: if isAdmin();
+      }
+
+      match /referrals/{referredUserId} {
+        allow get: if isValidId(userId) && isValidId(referredUserId) && (
+          isAdmin() ||
+          isVaultId(userId) ||
+          (isSignedIn() && request.auth.uid == userId)
+        );
+        allow list: if isAdmin() || isVaultId(userId) || (isSignedIn() && request.auth.uid == userId);
+        allow create: if isValidId(userId) && isValidId(referredUserId) &&
+          isValidReferralRecord(incoming()) &&
+          incoming().referrerUserId == userId &&
+          incoming().referredUserId == referredUserId &&
+          incoming().referrerUserId != incoming().referredUserId &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (
+            isAdmin() ||
+            (
+              incoming().ordersCount == 0 &&
+              incoming().totalOrderInr == 0 &&
+              incoming().totalCommissionInr == 0 &&
+              incoming().joinedAt == request.time &&
+              existsAfter(/databases/$(database)/documents/users/$(referredUserId)) &&
+              (
+                isVaultId(referredUserId) ||
+                (isSignedIn() && request.auth.uid == referredUserId)
+              )
+            )
+          );
+        allow update: if isAdmin() && isValidId(userId) && isValidId(referredUserId) &&
+          isValidReferralRecord(incoming()) &&
+          incoming().referrerUserId == existing().referrerUserId &&
+          incoming().referredUserId == existing().referredUserId &&
+          incoming().referralCode == existing().referralCode &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'ordersCount', 'totalOrderInr', 'totalCommissionInr', 'updatedAt'
+          ]);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Unified Wallet & Referral Commission ledger
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
+        isWalletTxId(txId)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isWalletTxId(txId) &&
+        isValidWalletTransaction(incoming()) &&
+        incoming().id == txId &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().type in ['deposit', 'withdraw'] &&
+            incoming().status == 'Pending' &&
+            incoming().direction == (incoming().type == 'deposit' ? 'credit' : 'debit') &&
+            ('reference' in incoming()) && incoming().reference.size() >= 1 &&
+            exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+            (
+              (isSignedIn() && incoming().userId == request.auth.uid) ||
+              (isVaultId(incoming().userId) &&
+                existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/wallet_refs/$(txId)))
+            )
+          )
+        );
+      allow update: if isAdmin() && isWalletTxId(txId) &&
+        isValidWalletTransaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().type == existing().type &&
+        incoming().direction == existing().direction &&
+        incoming().amountInr == existing().amountInr &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isAdmin() && isWalletTxId(txId);
     }
 
     // Customer support tickets (unguessable IDs for guests/vault members + full admin inbox)

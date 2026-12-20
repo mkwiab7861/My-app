@@ -7,7 +7,7 @@ import {
   registerMemberWithPassword,
   signInMemberWithPassword,
 } from '../services/firestoreStore';
-import { UserProfile } from '../types/store';
+import { ReferralCodeEntry, UserProfile } from '../types/store';
 
 function formatOwnerAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message.toLowerCase() : '';
@@ -28,11 +28,12 @@ function formatOwnerAuthError(err: unknown): string {
 
 interface AuthModalProps {
   open: boolean;
+  referral?: ReferralCodeEntry | null;
   onClose: () => void;
   onSuccess?: (profile: UserProfile, mode: 'signup' | 'signin') => void;
 }
 
-export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
+export function AuthModal({ open, referral, onClose, onSuccess }: AuthModalProps) {
   const [mode, setMode] = useState<'signup' | 'signin'>('signup');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -72,6 +73,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
               name: username.trim(),
               contact,
               password,
+              referral: referral || null,
             })
           : await signInMemberWithPassword(username, password);
 
@@ -156,11 +158,22 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
           </button>
         </div>
 
-        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+        <p className="text-xs text-slate-500 mb-3 leading-relaxed">
           {mode === 'signup'
             ? 'Just pick any simple username and password to create your account immediately.'
             : 'Enter your username and password to access your orders and downloads.'}
         </p>
+
+        {mode === 'signup' && referral?.code && (
+          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2">
+            <span>
+              Invited by <strong className="font-mono">@{referral.code}</strong>
+            </span>
+            <span className="text-[11px] font-medium text-emerald-700">
+              Referral active
+            </span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 break-words">

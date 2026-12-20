@@ -32,6 +32,7 @@ import {
   PaymentSettings,
   Product,
   ProductStats,
+  ReferralCodeEntry,
   StoreSettings,
   UserProfile,
 } from '../types/store';
@@ -302,6 +303,14 @@ function mapOrderDoc(docId: string, d: Record<string, unknown>): Order {
     totalUsdt: Number(d.totalUsdt || 0),
     items: Array.isArray(d.items) ? (d.items as OrderItem[]) : [],
     status: d.status as OrderStatus,
+    referredByCode: d.referredByCode ? String(d.referredByCode) : undefined,
+    referredByUserId: d.referredByUserId ? String(d.referredByUserId) : undefined,
+    referralCommissionInr:
+      typeof d.referralCommissionInr === 'number'
+        ? d.referralCommissionInr
+        : undefined,
+    referralCredited:
+      typeof d.referralCredited === 'boolean' ? d.referralCredited : undefined,
     createdAt: timestampToIso(d.createdAt),
   };
 }
@@ -805,6 +814,18 @@ export async function syncOrCreateUserProfile(
         contact: String(d.contact || fbUser.email || ''),
         email: String(d.email || fbUser.email || ''),
         authProvider: d.authProvider === 'password' ? 'password' : 'google',
+        referredByCode:
+          typeof d.referredByCode === 'string' && d.referredByCode.trim()
+            ? d.referredByCode.trim()
+            : undefined,
+        referredByUserId:
+          typeof d.referredByUserId === 'string' && d.referredByUserId.trim()
+            ? d.referredByUserId.trim()
+            : undefined,
+        referredByName:
+          typeof d.referredByName === 'string' && d.referredByName.trim()
+            ? d.referredByName.trim()
+            : undefined,
         signedInAt: timestampToIso(d.createdAt),
       };
     }
@@ -841,6 +862,7 @@ export async function registerMemberWithPassword(input: {
   name?: string;
   contact?: string;
   password: string;
+  referral?: ReferralCodeEntry | null;
 }): Promise<UserProfile> {
   const cleanUsername = normalizeUsername(input.username);
   if (cleanUsername.length < 3 || cleanUsername.length > 30) {
@@ -868,13 +890,24 @@ export async function registerMemberWithPassword(input: {
   const cleanName = clampStr(input.name, 100) || cleanUsername;
   const cleanContact = clampStr(input.contact, 120) || `@${cleanUsername}`;
 
-  const batch = writeBatch(db);
-  batch.set(handleRef, {
-    username: cleanUsername,
-    salt,
-    createdAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'users', vaultId), {
+  const rawRefCode = (input.referral?.code || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_.]/g, '')
+    .slice(0, 30);
+  const rawRefUid = clampStr(input.referral?.referrerUserId, 128);
+  const rawRefName = clampStr(input.referral?.referrerName || rawRefCode, 60);
+  const validRef =
+    rawRefCode.length >= 3 && rawRefUid && rawRefUid !== vaultId
+      ? {
+          code: rawRefCode,
+          referrerUserId: rawRefUid,
+          referrerName: rawRefName || rawRefCode,
+        }
+      : null;
+
+  const userPayload: Record<string, unknown> = {
     uid: vaultId,
     username: cleanUsername,
     name: cleanName,
@@ -883,7 +916,37 @@ export async function registerMemberWithPassword(input: {
     authProvider: 'password',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+  };
+  if (validRef) {
+    userPayload.referredByCode = validRef.code;
+    userPayload.referredByUserId = validRef.referrerUserId;
+    userPayload.referredByName = validRef.referrerName;
+  }
+
+  const batch = writeBatch(db);
+  batch.set(handleRef, {
+    username: cleanUsername,
+    salt,
+    createdAt: serverTimestamp(),
   });
+  batch.set(doc(db, 'users', vaultId), userPayload);
+  if (validRef) {
+    batch.set(
+      doc(db, 'users', validRef.referrerUserId, 'referrals', vaultId),
+      {
+        referredUserId: vaultId,
+        referredUsername: cleanUsername,
+        referredName: clampStr(cleanName, 60),
+        referralCode: validRef.code,
+        referrerUserId: validRef.referrerUserId,
+        ordersCount: 0,
+        totalOrderInr: 0,
+        totalCommissionInr: 0,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }
+    );
+  }
 
   try {
     await batch.commit();
@@ -904,6 +967,13 @@ export async function registerMemberWithPassword(input: {
     contact: cleanContact,
     email: '',
     authProvider: 'password',
+    ...(validRef
+      ? {
+          referredByCode: validRef.code,
+          referredByUserId: validRef.referrerUserId,
+          referredByName: validRef.referrerName,
+        }
+      : {}),
     signedInAt: new Date().toISOString(),
   };
   saveMemberSession(profile);
@@ -946,6 +1016,18 @@ export async function signInMemberWithPassword(
     contact: String(d.contact || `@${cleanUsername}`),
     email: String(d.email || ''),
     authProvider: 'password',
+    referredByCode:
+      typeof d.referredByCode === 'string' && d.referredByCode.trim()
+        ? d.referredByCode.trim()
+        : undefined,
+    referredByUserId:
+      typeof d.referredByUserId === 'string' && d.referredByUserId.trim()
+        ? d.referredByUserId.trim()
+        : undefined,
+    referredByName:
+      typeof d.referredByName === 'string' && d.referredByName.trim()
+        ? d.referredByName.trim()
+        : undefined,
     signedInAt: timestampToIso(d.createdAt),
   };
   saveMemberSession(profile);
@@ -966,6 +1048,18 @@ export async function refreshMemberProfile(
     contact: String(d.contact || ''),
     email: String(d.email || ''),
     authProvider: 'password',
+    referredByCode:
+      typeof d.referredByCode === 'string' && d.referredByCode.trim()
+        ? d.referredByCode.trim()
+        : undefined,
+    referredByUserId:
+      typeof d.referredByUserId === 'string' && d.referredByUserId.trim()
+        ? d.referredByUserId.trim()
+        : undefined,
+    referredByName:
+      typeof d.referredByName === 'string' && d.referredByName.trim()
+        ? d.referredByName.trim()
+        : undefined,
     signedInAt: timestampToIso(d.createdAt),
   };
   saveMemberSession(profile);
@@ -994,6 +1088,18 @@ export function subscribeMembers(
           contact: String(d.contact || ''),
           email,
           authProvider: d.authProvider === 'password' ? 'password' : 'google',
+          referredByCode:
+            typeof d.referredByCode === 'string' && d.referredByCode.trim()
+              ? d.referredByCode.trim()
+              : undefined,
+          referredByUserId:
+            typeof d.referredByUserId === 'string' && d.referredByUserId.trim()
+              ? d.referredByUserId.trim()
+              : undefined,
+          referredByName:
+            typeof d.referredByName === 'string' && d.referredByName.trim()
+              ? d.referredByName.trim()
+              : undefined,
           signedInAt: timestampToIso(d.createdAt),
         };
       });
@@ -1273,6 +1379,8 @@ export async function createOrderInFirestore(
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
+    referredByCode?: string;
+    referredByUserId?: string;
   }
 ): Promise<string> {
   const isVault = isVaultUserId(uid);
@@ -1315,6 +1423,12 @@ export async function createOrderInFirestore(
     const cleanUsername = clampStr(payload.buyerUsername, 40);
     if (cleanEmail) orderDoc.buyerEmail = cleanEmail;
     if (cleanUsername) orderDoc.buyerUsername = cleanUsername;
+    const cleanRefCode = clampStr(payload.referredByCode, 40).toLowerCase();
+    const cleanRefUid = clampStr(payload.referredByUserId, 128);
+    if (cleanRefCode && cleanRefUid && cleanRefUid !== uid) {
+      orderDoc.referredByCode = cleanRefCode;
+      orderDoc.referredByUserId = cleanRefUid;
+    }
     batch.set(doc(db, 'orders', orderId), orderDoc);
 
     if (isVault) {

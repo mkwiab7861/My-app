@@ -23,6 +23,7 @@ import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
 import { SupportModal } from './components/SupportModal';
 import { TopBarAndDrawer } from './components/TopBarAndDrawer';
+import { WalletAndReferralView } from './components/WalletAndReferralView';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PRODUCTS,
@@ -61,6 +62,7 @@ import {
   AppView,
   CartItem,
   CategoryFilter,
+  convertPkrToInr,
   formatProductTypeLabel,
   Order,
   OrderItem,
@@ -69,11 +71,29 @@ import {
   PaymentSettings,
   Product,
   ProductStats,
+  ReferralCodeEntry,
+  ReferralRecord,
+  ReferralSettings,
   StoreDataBackup,
   StoreSettings,
   SupportTicket,
   UserProfile,
+  WalletSummary,
+  WalletTransaction,
 } from './types/store';
+import {
+  creditOrderReferralCommission,
+  DEFAULT_REFERRAL_SETTINGS,
+  loadReferralCodeLocal,
+  lookupReferralCode,
+  saveReferralCodeLocal,
+  saveReferralSettingsToFirestore,
+  subscribeAdminWalletTransactions,
+  subscribeReferralSettings,
+  subscribeUserReferrals,
+  subscribeUserWalletTransactions,
+  subscribeWalletSummary,
+} from './services/walletStore';
 import {
   createSupportTicket,
   loadSavedSupportTicketIds,
@@ -140,6 +160,22 @@ export default function App() {
   const [supportInitialOrderId, setSupportInitialOrderId] = useState<
     string | null
   >(null);
+  const [referralSettings, setReferralSettings] = useState<ReferralSettings>(
+    DEFAULT_REFERRAL_SETTINGS
+  );
+  const [activeReferral, setActiveReferral] =
+    useState<ReferralCodeEntry | null>(null);
+  const [walletSummary, setWalletSummary] = useState<WalletSummary>({
+    userId: '',
+    balanceInr: 0,
+    totalDepositedInr: 0,
+    totalWithdrawnInr: 0,
+    totalReferralEarnedInr: 0,
+    referralCount: 0,
+  });
+  const [userWalletTxs, setUserWalletTxs] = useState<WalletTransaction[]>([]);
+  const [myReferrals, setMyReferrals] = useState<ReferralRecord[]>([]);
+  const [adminWalletTxs, setAdminWalletTxs] = useState<WalletTransaction[]>([]);
 
   const storeHydrated =
     cloudProducts !== null &&
@@ -519,6 +555,33 @@ export default function App() {
     return unsub;
   }, []);
 
+  // 2b. Public referral settings + ?ref= link capture
+  useEffect(() => {
+    const unsub = subscribeReferralSettings(setReferralSettings);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const urlRef = (sp.get('ref') || '').trim();
+      if (urlRef) saveReferralCodeLocal(urlRef);
+      const storedCode = urlRef || loadReferralCodeLocal();
+      if (!storedCode) return;
+      let active = true;
+      lookupReferralCode(storedCode)
+        .then((entry) => {
+          if (active && entry) setActiveReferral(entry);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    } catch {
+      // ignore URL error
+    }
+  }, []);
+
   // 3. Authenticated orders + saved guest orders live sync & admin deliverables/members
   const uid = user?.id;
   const guestOrderIdsKey = useMemo(
@@ -546,6 +609,16 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !uid) {
       setOrders([]);
+      setWalletSummary({
+        userId: '',
+        balanceInr: 0,
+        totalDepositedInr: 0,
+        totalWithdrawnInr: 0,
+        totalReferralEarnedInr: 0,
+        referralCount: 0,
+      });
+      setUserWalletTxs([]);
+      setMyReferrals([]);
       return;
     }
     const unsubOrders = subscribeOrders(
@@ -564,6 +637,10 @@ export default function App() {
     let unsubMembers: (() => void) | undefined;
     let unsubStats: (() => void) | undefined;
     let unsubAdminSupport: (() => void) | undefined;
+    let unsubAdminWallet: (() => void) | undefined;
+    const unsubWalletSum = subscribeWalletSummary(uid, setWalletSummary);
+    const unsubWalletTx = subscribeUserWalletTransactions(uid, setUserWalletTxs);
+    const unsubMyReferrals = subscribeUserReferrals(uid, setMyReferrals);
     if (isAdminAccount) {
       unsubMembers = subscribeMembers(
         (cloudMembers) => setMembers(cloudMembers),
@@ -598,6 +675,15 @@ export default function App() {
         }
       );
 
+      unsubAdminWallet = subscribeAdminWalletTransactions(
+        (txs) => setAdminWalletTxs(txs),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          }
+        }
+      );
+
       fetchAdminDeliverables()
         .then((map) => setAdminDeliverables(map))
         .catch((err) => {
@@ -611,13 +697,18 @@ export default function App() {
       setMembers([]);
       setProductStats({});
       setAdminSupportTickets([]);
+      setAdminWalletTxs([]);
     }
 
     return () => {
       unsubOrders();
+      unsubWalletSum();
+      unsubWalletTx();
+      unsubMyReferrals();
       if (unsubMembers) unsubMembers();
       if (unsubStats) unsubStats();
       if (unsubAdminSupport) unsubAdminSupport();
+      if (unsubAdminWallet) unsubAdminWallet();
     };
   }, [authReady, uid, isAdminAccount]);
 
@@ -893,6 +984,8 @@ export default function App() {
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
+    referredByCode?: string;
+    referredByUserId?: string;
   }) => {
     const buyerUid = user ? user.id : getOrCreateGuestId();
     const resolvedEmail = (payload.buyerEmail || user?.email || '').trim();
@@ -988,6 +1081,17 @@ export default function App() {
       await savePaymentSettingsToFirestore(next);
       setPaymentSettings(next);
       showToast('Payment accounts updated in cloud.');
+    } catch (err) {
+      showToast(extractActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSaveReferralSettings = async (next: ReferralSettings) => {
+    try {
+      await saveReferralSettingsToFirestore(next);
+      setReferralSettings(next);
+      showToast('Refer & Earn settings saved.');
     } catch (err) {
       showToast(extractActionError(err));
       throw err;
@@ -1099,9 +1203,32 @@ export default function App() {
         adminDeliverables,
         products
       );
+      let bonusCredited = 0;
+      if (
+        nextStatus === 'Verified / Approved' &&
+        order.referredByUserId &&
+        !order.referralCredited
+      ) {
+        try {
+          const orderInr = convertPkrToInr(
+            order.totalPkr,
+            paymentSettings.pkrPerInrRate
+          );
+          bonusCredited = await creditOrderReferralCommission({
+            order,
+            orderInr,
+            commissionPercent: referralSettings.commissionPercent,
+            programEnabled: referralSettings.enabled,
+          });
+        } catch {
+          // Do not fail order approval if optional referral credit hits a transient error
+        }
+      }
       showToast(
         nextStatus === 'Verified / Approved'
-          ? `Order ${order.id} approved — link unlocked`
+          ? bonusCredited > 0
+            ? `Order ${order.id} approved · ₹${bonusCredited} referral bonus credited!`
+            : `Order ${order.id} approved — link unlocked`
           : `Order ${order.id} marked pending`
       );
     } catch (err) {
@@ -1418,6 +1545,7 @@ export default function App() {
                     : 'catalog'
                 )
               }
+              referral={activeReferral}
               onOpenAuth={() => setAuthModalOpen(true)}
               onCopyText={handleCopyText}
               onSubmitOrder={handleSubmitOrder}
@@ -1440,11 +1568,29 @@ export default function App() {
           />
         )}
 
+        {/* WALLET & REFER & EARN VIEW */}
+        {currentView === 'wallet' && (
+          <WalletAndReferralView
+            user={user}
+            walletSummary={walletSummary}
+            transactions={userWalletTxs}
+            myReferrals={myReferrals}
+            referralSettings={referralSettings}
+            paymentSettings={paymentSettings}
+            onBackToCatalog={() => navigateTo('catalog')}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onCopyText={handleCopyText}
+            onNotify={showToast}
+          />
+        )}
+
         {/* PROFILE VIEW */}
         {currentView === 'profile' && (
           <ProfileView
             user={user}
             orders={userOrders}
+            walletBalanceInr={walletSummary.balanceInr}
+            commissionPercent={referralSettings.commissionPercent}
             onBackToCatalog={() => navigateTo('catalog')}
             onOpenAuth={() => setAuthModalOpen(true)}
             onUpdateProfile={async (name, contact) => {
@@ -1461,6 +1607,7 @@ export default function App() {
             }}
             onSignOut={handleSignOut}
             onGoToOrders={() => navigateTo('orders')}
+            onGoToWallet={() => navigateTo('wallet')}
           />
         )}
 
@@ -1483,6 +1630,8 @@ export default function App() {
             adminDeliverables={adminDeliverables}
             productStats={productStats}
             supportTickets={adminSupportTickets}
+            referralSettings={referralSettings}
+            walletTransactions={adminWalletTxs}
             isCloudSeeded={isCloudSeeded}
             onBackToCatalog={() => navigateTo('catalog')}
             onLockAdmin={() => {
@@ -1492,6 +1641,7 @@ export default function App() {
             }}
             onSaveStoreSettings={handleSaveStoreSettings}
             onSavePaymentSettings={handleSavePaymentSettings}
+            onSaveReferralSettings={handleSaveReferralSettings}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
             onClearAllProducts={handleClearAllProducts}
@@ -1520,6 +1670,13 @@ export default function App() {
               className="hover:text-slate-900 transition-colors"
             >
               My Orders
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('wallet')}
+              className="font-semibold text-emerald-700 hover:text-emerald-900 transition-colors"
+            >
+              Refer &amp; Earn
             </button>
             {isAdminAccount && (
               <button
@@ -1562,12 +1719,15 @@ export default function App() {
 
       <AuthModal
         open={authModalOpen}
+        referral={activeReferral}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={(profile, mode) => {
           setMemberUser(profile);
           showToast(
             mode === 'signup'
-              ? `Welcome @${profile.username}! Account created`
+              ? profile.referredByCode
+                ? `Welcome @${profile.username}! Joined under @${profile.referredByCode}`
+                : `Welcome @${profile.username}! Account created`
               : `Logged in as @${profile.username}`
           );
         }}

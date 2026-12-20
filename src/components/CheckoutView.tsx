@@ -29,6 +29,7 @@ interface CheckoutViewProps {
   paymentSettings: PaymentSettings;
   user: UserProfile | null;
   submitting: boolean;
+  referral?: { code: string; referrerUserId: string; referrerName: string } | null;
   onBack: () => void;
   onOpenAuth: () => void;
   onCopyText: (text: string, label: string) => void;
@@ -42,6 +43,8 @@ interface CheckoutViewProps {
     totalPkr: number;
     totalUsdt: number;
     items: OrderItem[];
+    referredByCode?: string;
+    referredByUserId?: string;
   }) => Promise<void>;
 }
 
@@ -50,6 +53,7 @@ export function CheckoutView({
   paymentSettings,
   user,
   submitting,
+  referral,
   onBack,
   onOpenAuth,
   onCopyText,
@@ -151,6 +155,18 @@ export function CheckoutView({
       return;
     }
     setErrorMsg('');
+    const permanentRef =
+      user?.referredByCode &&
+      user?.referredByUserId &&
+      user.referredByUserId !== user.id
+        ? { code: user.referredByCode, referrerUserId: user.referredByUserId }
+        : null;
+    const linkRef =
+      referral && referral.referrerUserId !== user?.id
+        ? { code: referral.code, referrerUserId: referral.referrerUserId }
+        : null;
+    const attributedRef = permanentRef || linkRef;
+
     await onSubmitOrder({
       buyerName: buyerName.trim(),
       buyerContact: buyerContact.trim(),
@@ -161,6 +177,8 @@ export function CheckoutView({
       totalPkr,
       totalUsdt,
       items,
+      referredByCode: attributedRef?.code,
+      referredByUserId: attributedRef?.referrerUserId,
     });
   };
 
@@ -605,6 +623,15 @@ export function CheckoutView({
               )}
             </div>
           </div>
+
+          {referral && referral.referrerUserId !== user?.id && (
+            <div className="rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-800 flex items-center gap-2">
+              <CheckCircle2 className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+              <span>
+                Referred by <strong>@{referral.code}</strong>
+              </span>
+            </div>
+          )}
 
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-start gap-2.5 text-xs text-slate-600">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

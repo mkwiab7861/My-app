@@ -53,6 +53,7 @@ export type AppView =
   | 'detail'
   | 'checkout'
   | 'orders'
+  | 'wallet'
   | 'profile'
   | 'admin';
 
@@ -136,6 +137,10 @@ export interface Order {
   totalUsdt: number;
   items: OrderItem[];
   status: OrderStatus;
+  referredByCode?: string;
+  referredByUserId?: string;
+  referralCommissionInr?: number;
+  referralCredited?: boolean;
   createdAt: string;
 }
 
@@ -146,6 +151,9 @@ export interface UserProfile {
   contact: string;
   email?: string;
   authProvider: 'password' | 'google' | 'quick';
+  referredByCode?: string;
+  referredByUserId?: string;
+  referredByName?: string;
   signedInAt: string;
 }
 
@@ -196,4 +204,81 @@ export interface SupportMessage {
   senderName: string;
   text: string;
   createdAt: string;
+}
+
+export interface ReferralSettings {
+  enabled: boolean;
+  commissionPercent: number;
+  minDepositInr: number;
+  minWithdrawInr: number;
+  publicSiteUrl?: string;
+  note?: string;
+  updatedAt?: string;
+}
+
+export interface ReferralCodeEntry {
+  code: string;
+  referrerUserId: string;
+  referrerName: string;
+  createdAt?: string;
+}
+
+export interface ReferralRecord {
+  referredUserId: string;
+  referredUsername?: string;
+  referredName: string;
+  referralCode: string;
+  referrerUserId: string;
+  ordersCount: number;
+  totalOrderInr: number;
+  totalCommissionInr: number;
+  joinedAt: string;
+  updatedAt?: string;
+}
+
+export interface WalletSummary {
+  userId: string;
+  balanceInr: number;
+  totalDepositedInr: number;
+  totalWithdrawnInr: number;
+  totalReferralEarnedInr: number;
+  referralCount: number;
+  updatedAt?: string;
+}
+
+export type WalletTxType =
+  | 'deposit'
+  | 'withdraw'
+  | 'referral_commission'
+  | 'admin_adjustment';
+
+export type WalletTxStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export type WalletTxDirection = 'credit' | 'debit';
+
+export type WalletTxMethod =
+  | 'PhonePe'
+  | 'USDT'
+  | 'UPI'
+  | 'Referral'
+  | 'Admin';
+
+export interface WalletTransaction {
+  id: string;
+  userId: string;
+  username?: string;
+  userName: string;
+  userContact?: string;
+  type: WalletTxType;
+  status: WalletTxStatus;
+  direction: WalletTxDirection;
+  amountInr: number;
+  amountUsdt?: number;
+  method: WalletTxMethod;
+  reference?: string;
+  accountName?: string;
+  note?: string;
+  sourceOrderId?: string;
+  createdAt: string;
+  updatedAt?: string;
 }

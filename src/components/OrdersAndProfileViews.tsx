@@ -10,6 +10,7 @@ import {
   Send,
   ShieldCheck,
   User,
+  Wallet,
 } from 'lucide-react';
 import {
   formatProductTypeLabel,
@@ -252,21 +253,27 @@ export function OrdersView({
 interface ProfileViewProps {
   user: UserProfile | null;
   orders: Order[];
+  walletBalanceInr?: number;
+  commissionPercent?: number;
   onBackToCatalog: () => void;
   onOpenAuth: () => void;
   onUpdateProfile: (name: string, contact: string) => void;
   onSignOut: () => void;
   onGoToOrders: () => void;
+  onGoToWallet?: () => void;
 }
 
 export function ProfileView({
   user,
   orders,
+  walletBalanceInr = 0,
+  commissionPercent = 10,
   onBackToCatalog,
   onOpenAuth,
   onUpdateProfile,
   onSignOut,
   onGoToOrders,
+  onGoToWallet,
 }: ProfileViewProps) {
   const [name, setName] = useState(user?.name || '');
   const [contact, setContact] = useState(user?.contact || '');
@@ -383,6 +390,34 @@ export function ProfileView({
               </p>
             </button>
           </div>
+
+          {onGoToWallet && (
+            <button
+              type="button"
+              onClick={onGoToWallet}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 text-left transition-colors shadow-xs"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display font-bold text-sm sm:text-base">
+                    Wallet &amp; Refer &amp; Earn ({commissionPercent}% Bonus)
+                  </p>
+                  <p className="text-xs text-emerald-100 truncate">
+                    Deposit INR/USDT, withdraw balance, and share your referral link
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0 tabular-nums">
+                <span className="text-[11px] text-emerald-100 block">Balance</span>
+                <span className="font-display font-extrabold text-lg">
+                  ₹{walletBalanceInr.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </button>
+          )}
 
           {/* Update Contact Form */}
           <form

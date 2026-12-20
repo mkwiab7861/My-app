@@ -131,6 +131,10 @@
         "totalUsdt": { "type": "number" },
         "items": { "type": "array" },
         "status": { "type": "string", "enum": ["Pending Verification", "Verified / Approved"] },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "referredByUserId": { "type": "string", "maxLength": 128 },
+        "referralCommissionInr": { "type": "number" },
+        "referralCredited": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -161,6 +165,9 @@
         "contact": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "maxLength": 160 },
         "authProvider": { "type": "string", "enum": ["password", "google"] },
+        "referredByCode": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "referredByUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredByName": { "type": "string", "maxLength": 60 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -236,6 +243,102 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ticketId", "sender", "senderName", "text", "createdAt"]
+    },
+    "ReferralSettings": {
+      "title": "ReferralSettings",
+      "description": "Public referral commission and wallet deposit/withdraw threshold configuration controlled by admin.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "commissionPercent": { "type": "number" },
+        "minDepositInr": { "type": "number" },
+        "minWithdrawInr": { "type": "number" },
+        "publicSiteUrl": { "type": "string", "maxLength": 240 },
+        "note": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "commissionPercent", "minDepositInr", "minWithdrawInr", "updatedAt"]
+    },
+    "ReferralCodeEntry": {
+      "title": "ReferralCodeEntry",
+      "description": "Public referral code lookup mapping a member handle to their referrer userId with no PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "referrerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "referrerUserId", "referrerName", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Privacy-safe per-referred-user rollup stored under the referrer's user doc tracking signup, orders paid, total purchasing INR, and commission profit earned.",
+      "type": "object",
+      "properties": {
+        "referredUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredUsername": { "type": "string", "maxLength": 40 },
+        "referredName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "referralCode": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "referrerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ordersCount": { "type": "integer" },
+        "totalOrderInr": { "type": "number" },
+        "totalCommissionInr": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referredUserId", "referredName", "referralCode", "referrerUserId", "ordersCount", "totalOrderInr", "totalCommissionInr", "joinedAt", "updatedAt"]
+    },
+    "WalletSummary": {
+      "title": "WalletSummary",
+      "description": "Member wallet balance and lifetime deposit/withdraw/referral counters managed strictly by admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balanceInr": { "type": "number" },
+        "totalDepositedInr": { "type": "number" },
+        "totalWithdrawnInr": { "type": "number" },
+        "totalReferralEarnedInr": { "type": "number" },
+        "referralCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balanceInr", "totalDepositedInr", "totalWithdrawnInr", "totalReferralEarnedInr", "referralCount", "updatedAt"]
+    },
+    "WalletTxRef": {
+      "title": "WalletTxRef",
+      "description": "Reference index doc allowing vault members to list their own wallet transactions.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "userId", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Unified ledger entry for member deposits, withdrawals, referral commissions, and admin balance adjustments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^WTX-[0-9]{6}-[a-f0-9]{8}$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 40 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userContact": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["deposit", "withdraw", "referral_commission", "admin_adjustment"] },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "direction": { "type": "string", "enum": ["credit", "debit"] },
+        "amountInr": { "type": "number" },
+        "amountUsdt": { "type": "number" },
+        "method": { "type": "string", "enum": ["PhonePe", "USDT", "UPI", "Referral", "Admin"] },
+        "reference": { "type": "string", "maxLength": 160 },
+        "accountName": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 300 },
+        "sourceOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "type", "status", "direction", "amountInr", "method", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -282,6 +385,30 @@
     "/support_tickets/{ticketId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/SupportMessage" },
       "description": "Immutable support chat messages within a ticket."
+    },
+    "/store/referral_settings": {
+      "schema": { "$ref": "#/entities/ReferralSettings" },
+      "description": "Public referral commission and deposit/withdraw configuration."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeEntry" },
+      "description": "Non-PII referral code mapping for ?ref= links."
+    },
+    "/users/{userId}/wallet/{summaryId}": {
+      "schema": { "$ref": "#/entities/WalletSummary" },
+      "description": "Member wallet summary balance document (summaryId='summary')."
+    },
+    "/users/{userId}/wallet_refs/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTxRef" },
+      "description": "Member wallet transaction index references."
+    },
+    "/users/{userId}/referrals/{referredUserId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Per-referred-user signup, orders count, total purchasing INR, and commission profit rollup."
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Unified deposit, withdrawal, referral commission, and admin adjustment ledger."
     }
   }
 }

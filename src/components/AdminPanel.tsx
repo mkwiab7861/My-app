@@ -42,10 +42,12 @@ import {
   Product,
   ProductFormat,
   ProductStats,
+  ReferralSettings,
   StoreDataBackup,
   StoreSettings,
   SupportTicket,
   UserProfile,
+  WalletTransaction,
 } from '../types/store';
 import {
   compressProductImageForStorage,
@@ -59,6 +61,7 @@ import {
 } from '../utils/storage';
 import { checkOrderAlertStatus } from '../utils/orderAlerts';
 import { AdminSupportInbox } from './AdminSupportInbox';
+import { AdminWalletAndReferralTab } from './AdminWalletAndReferralTab';
 import { PaymentQrBox } from './PaymentQrBox';
 import { ResilientImage } from './ResilientImage';
 
@@ -71,11 +74,14 @@ interface AdminPanelProps {
   adminDeliverables: Record<string, string>;
   productStats: Record<string, ProductStats>;
   supportTickets: SupportTicket[];
+  referralSettings: ReferralSettings;
+  walletTransactions: WalletTransaction[];
   isCloudSeeded: boolean;
   onBackToCatalog: () => void;
   onLockAdmin: () => void;
   onSaveStoreSettings: (next: StoreSettings) => Promise<void>;
   onSavePaymentSettings: (next: PaymentSettings) => Promise<void>;
+  onSaveReferralSettings: (next: ReferralSettings) => Promise<void>;
   onSaveProduct: (product: Product, isNew: boolean) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
   onClearAllProducts: () => Promise<void>;
@@ -88,6 +94,7 @@ interface AdminPanelProps {
 
 type AdminTab =
   | 'orders'
+  | 'wallet'
   | 'support'
   | 'analytics'
   | 'members'
@@ -137,7 +144,10 @@ export function AdminPanel({
   onBackToCatalog,
   onLockAdmin,
   onSaveStoreSettings,
+  referralSettings,
+  walletTransactions,
   onSavePaymentSettings,
+  onSaveReferralSettings,
   onSaveProduct,
   onDeleteProduct,
   onClearAllProducts,
@@ -206,6 +216,10 @@ export function AdminPanel({
 
   const unreadSupportCount = supportTickets.filter(
     (t) => t.unreadByAdmin
+  ).length;
+
+  const pendingWalletCount = walletTransactions.filter(
+    (t) => t.status === 'Pending'
   ).length;
 
   const handleSaveStoreForm = async (e: FormEvent) => {
@@ -600,6 +614,13 @@ export function AdminPanel({
                   : `Orders (${orders.length})`,
             },
             {
+              id: 'wallet',
+              label:
+                pendingWalletCount > 0
+                  ? `Wallet & Refer (${pendingWalletCount} Pending)`
+                  : 'Wallet & Refer',
+            },
+            {
               id: 'support',
               label:
                 unreadSupportCount > 0
@@ -634,6 +655,19 @@ export function AdminPanel({
           );
         })}
       </div>
+
+      {/* TAB: WALLET & REFER & EARN */}
+      {activeTab === 'wallet' && (
+        <AdminWalletAndReferralTab
+          referralSettings={referralSettings}
+          transactions={walletTransactions}
+          members={members}
+          orders={orders}
+          pkrPerInrRate={paymentSettings.pkrPerInrRate}
+          onSaveSettings={onSaveReferralSettings}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* TAB: CUSTOMER SUPPORT INBOX */}
       {activeTab === 'support' && (
@@ -844,6 +878,14 @@ export function AdminPanel({
                             Guest Buyer
                           </span>
                         ) : null}
+                        {order.referredByCode && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                            Ref: @{order.referredByCode}
+                            {order.referralCredited && order.referralCommissionInr
+                              ? ` (+₹${order.referralCommissionInr} paid)`
+                              : ''}
+                          </span>
+                        )}
                         <span>·</span>
                         <span>
                           {new Date(order.createdAt).toLocaleString()}
@@ -1028,8 +1070,25 @@ export function AdminPanel({
                   const memberOrders = orders.filter(
                     (o) => o.userId === member.id
                   );
-                  const approvedCount = memberOrders.filter(
+                  const approvedOrders = memberOrders.filter(
                     (o) => o.status === 'Verified / Approved'
+                  );
+                  const paidInr = approvedOrders.reduce(
+                    (sum, o) =>
+                      sum +
+                      convertPkrToInr(o.totalPkr, paymentSettings.pkrPerInrRate),
+                    0
+                  );
+                  const refProfitGenerated = memberOrders.reduce(
+                    (sum, o) =>
+                      sum +
+                      (o.referralCredited
+                        ? Number(o.referralCommissionInr) || 0
+                        : 0),
+                    0
+                  );
+                  const invitedCount = members.filter(
+                    (m) => m.referredByUserId === member.id
                   ).length;
 
                   return (
@@ -1051,24 +1110,37 @@ export function AdminPanel({
                                 @{member.username}
                               </span>
                             )}
+                            {member.referredByCode && (
+                              <span className="text-[10px] font-mono font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-1.5 py-0.5">
+                                Ref by @{member.referredByCode}
+                              </span>
+                            )}
+                            {invitedCount > 0 && (
+                              <span className="text-[10px] font-mono font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-1.5 py-0.5">
+                                Team: {invitedCount}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-600 truncate">
                             Contact: <span className="font-medium">{member.contact || '—'}</span>
                           </p>
                           <p className="text-[11px] font-mono text-slate-400">
                             Joined {new Date(member.signedInAt).toLocaleDateString()}
+                            {refProfitGenerated > 0
+                              ? ` · Ref profit ₹${refProfitGenerated.toLocaleString('en-IN')}`
+                              : ''}
                           </p>
                         </div>
                       </div>
 
-                      <div className="text-right shrink-0 space-y-1">
+                      <div className="text-right shrink-0 space-y-1 tabular-nums">
                         <span className="inline-block px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-mono font-semibold">
                           {memberOrders.length}{' '}
                           {memberOrders.length === 1 ? 'order' : 'orders'}
                         </span>
-                        {approvedCount > 0 && (
-                          <p className="text-[11px] font-medium text-emerald-700">
-                            {approvedCount} approved
+                        {approvedOrders.length > 0 && (
+                          <p className="text-[11px] font-mono font-bold text-emerald-700">
+                            ₹{paidInr.toLocaleString('en-IN')} paid
                           </p>
                         )}
                       </div>

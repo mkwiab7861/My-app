@@ -8,6 +8,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   User,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AppView, StoreSettings, UserProfile } from '../types/store';
@@ -260,6 +261,19 @@ export function TopBarAndDrawer({
                     {ordersCount}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleNav('wallet')}
+                className={`w-full min-h-[46px] px-3.5 rounded-xl flex items-center gap-3 text-sm font-medium transition-colors ${
+                  currentView === 'wallet'
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Wallet className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>Wallet &amp; Refer &amp; Earn</span>
               </button>
 
               <button
