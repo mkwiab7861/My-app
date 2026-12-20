@@ -189,7 +189,7 @@ const VALID_VIEWS: AppView[] = [
 
 const VALID_CATEGORIES: CategoryFilter[] = [
   'All Files',
-  'APK Predictor',
+  'HTML Hack',
   'Trick Videos',
   'PDF Learning',
 ];
@@ -265,6 +265,8 @@ export function loadNavState(): PersistedNavState {
   const rawCat =
     (base.activeCategory as string | undefined) === 'Trick Video'
       ? 'Trick Videos'
+      : (base.activeCategory as string | undefined) === 'APK Predictor'
+      ? 'HTML Hack'
       : base.activeCategory;
   const activeCategory =
     rawCat && VALID_CATEGORIES.includes(rawCat)

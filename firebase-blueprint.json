@@ -330,7 +330,7 @@
         "direction": { "type": "string", "enum": ["credit", "debit"] },
         "amountInr": { "type": "number" },
         "amountUsdt": { "type": "number" },
-        "method": { "type": "string", "enum": ["PhonePe", "USDT", "UPI", "Referral", "Admin"] },
+        "method": { "type": "string", "enum": ["NayaPay", "PhonePe", "USDT", "UPI", "Referral", "Admin"] },
         "reference": { "type": "string", "maxLength": 160 },
         "accountName": { "type": "string", "maxLength": 100 },
         "note": { "type": "string", "maxLength": 300 },

@@ -493,7 +493,7 @@ export async function submitDepositRequest(input: {
   user: UserProfile;
   amountInr: number;
   amountUsdt?: number;
-  method: 'PhonePe' | 'USDT';
+  method: 'NayaPay' | 'PhonePe' | 'USDT';
   reference: string;
 }): Promise<string> {
   const txId = generateWalletTxId();
@@ -541,7 +541,7 @@ export async function submitDepositRequest(input: {
 export async function submitWithdrawRequest(input: {
   user: UserProfile;
   amountInr: number;
-  method: 'UPI' | 'PhonePe' | 'USDT';
+  method: 'NayaPay' | 'UPI' | 'PhonePe' | 'USDT';
   accountName: string;
   reference: string;
 }): Promise<string> {

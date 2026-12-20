@@ -932,6 +932,9 @@ export function AdminWalletAndReferralTab({
                         {tx.accountName ? ` · ${tx.accountName}` : ''}
                         {tx.reference ? ` · Ref: ${tx.reference}` : ''}
                         {tx.amountUsdt ? ` · ~$${tx.amountUsdt} USDT` : ''}
+                        {tx.method === 'NayaPay'
+                          ? ` · Rs ${Math.round(tx.amountInr * inrRate).toLocaleString('en-PK')} PKR`
+                          : ''}
                       </p>
                       {tx.note && (
                         <p className="text-xs text-slate-500 mt-0.5">{tx.note}</p>

@@ -381,7 +381,7 @@ service cloud.firestore {
         data.direction in ['credit', 'debit'] &&
         data.amountInr is number && data.amountInr > 0 && data.amountInr <= 1000000 &&
         (!('amountUsdt' in data) || (data.amountUsdt is number && data.amountUsdt >= 0 && data.amountUsdt <= 100000)) &&
-        data.method in ['PhonePe', 'USDT', 'UPI', 'Referral', 'Admin'] &&
+        data.method in ['NayaPay', 'PhonePe', 'USDT', 'UPI', 'Referral', 'Admin'] &&
         (!('reference' in data) || (data.reference is string && data.reference.size() <= 160)) &&
         (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 100)) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
@@ -463,7 +463,7 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == orderId &&
-        incoming().paymentMethod in ['PhonePe', 'USDT'] &&
+        incoming().paymentMethod in ['NayaPay', 'PhonePe', 'USDT'] &&
         incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
         (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&

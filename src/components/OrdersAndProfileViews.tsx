@@ -84,7 +84,7 @@ export function OrdersView({
             No orders submitted yet
           </h2>
           <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-            Browse the catalog to download free Analysis PDFs or purchase a paid package via PhonePe (Indian) or USDT (All World).
+            Browse the catalog to download free Analysis PDFs or purchase a paid package via NayaPay (PKR), PhonePe (INR), or USDT (All World).
           </p>
           <button
             type="button"

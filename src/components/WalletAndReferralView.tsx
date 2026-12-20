@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_PHONEPE_QR_PATH } from '../data/defaultStore';
 import {
+  convertInrToPkr,
   convertPkrToUsdt,
   DEFAULT_PKR_PER_INR,
   PaymentSettings,
@@ -66,13 +67,13 @@ export function WalletAndReferralView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Deposit form
-  const [depositMethod, setDepositMethod] = useState<'PhonePe' | 'USDT'>('PhonePe');
+  const [depositMethod, setDepositMethod] = useState<'NayaPay' | 'PhonePe' | 'USDT'>('PhonePe');
   const [depositAmount, setDepositAmount] = useState('');
   const [depositRef, setDepositRef] = useState('');
   const [depositing, setDepositing] = useState(false);
 
   // Withdraw form
-  const [withdrawMethod, setWithdrawMethod] = useState<'UPI' | 'PhonePe' | 'USDT'>('UPI');
+  const [withdrawMethod, setWithdrawMethod] = useState<'NayaPay' | 'UPI' | 'PhonePe' | 'USDT'>('UPI');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawAccountName, setWithdrawAccountName] = useState('');
   const [withdrawRef, setWithdrawRef] = useState('');
@@ -129,10 +130,15 @@ export function WalletAndReferralView({
       : DEFAULT_PKR_PER_INR;
 
   const depositNum = Number(depositAmount) || 0;
+  const depositApproxPkr =
+    depositNum > 0 ? convertInrToPkr(depositNum, inrRate) : 0;
   const depositApproxUsdt =
     depositNum > 0
       ? convertPkrToUsdt(depositNum * inrRate, paymentSettings.pkrPerUsdtRate)
       : 0;
+  const withdrawNum = Number(withdrawAmount) || 0;
+  const withdrawApproxPkr =
+    withdrawNum > 0 ? convertInrToPkr(withdrawNum, inrRate) : 0;
 
   const handleCopy = (value: string, key: string, label: string) => {
     onCopyText(value, label);
@@ -635,18 +641,19 @@ export function WalletAndReferralView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'PhonePe', label: 'PhonePe (Indian · ₹)' },
-                    { id: 'USDT', label: 'USDT (All World)' },
+                    { id: 'NayaPay', label: 'NayaPay (PKR)' },
+                    { id: 'PhonePe', label: 'PhonePe (INR)' },
+                    { id: 'USDT', label: 'USDT (World)' },
                   ] as const
                 ).map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setDepositMethod(m.id)}
-                    className={`min-h-[46px] px-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
+                    className={`min-h-[46px] px-2 sm:px-3 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
                       depositMethod === m.id
                         ? 'border-violet-600 bg-violet-50 text-violet-900'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -657,7 +664,53 @@ export function WalletAndReferralView({
                 ))}
               </div>
 
-              {depositMethod === 'PhonePe' ? (
+              {depositMethod === 'NayaPay' ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  <PaymentQrBox
+                    customQrUrl={paymentSettings.nayapayQrUrl}
+                    qrValue={paymentSettings.nayapayNumber || 'NayaPay'}
+                    label="NayaPay · Deposit"
+                    compact
+                  />
+                  <div className="flex-1 w-full space-y-2.5 min-w-0 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">Account Name</span>
+                      <span className="font-semibold text-slate-900">
+                        {paymentSettings.nayapayTitle}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                      <div className="min-w-0">
+                        <p className="text-slate-500">NayaPay Number</p>
+                        <p className="font-mono font-semibold text-slate-900 break-all">
+                          {paymentSettings.nayapayNumber}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            paymentSettings.nayapayNumber,
+                            'depnayapay',
+                            'NayaPay number'
+                          )
+                        }
+                        className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-200 font-semibold text-slate-700 shrink-0"
+                      >
+                        {copiedKey === 'depnayapay' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    {depositApproxPkr > 0 && (
+                      <p className="text-xs font-mono font-bold text-violet-700">
+                        Send exact: Rs {depositApproxPkr.toLocaleString('en-PK')} PKR
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-500 pt-1">
+                      Send PKR via NayaPay (auto-calculated from INR), then enter your Transaction ID (TID) below.
+                    </p>
+                  </div>
+                </div>
+              ) : depositMethod === 'PhonePe' ? (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row gap-4 items-center sm:items-start">
                   <PaymentQrBox
                     customQrUrl={
@@ -770,7 +823,9 @@ export function WalletAndReferralView({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    {depositMethod === 'PhonePe'
+                    {depositMethod === 'NayaPay'
+                      ? 'NayaPay Transaction ID (TID)'
+                      : depositMethod === 'PhonePe'
                       ? 'UTR / Reference ID'
                       : 'TxID / Transaction Hash'}
                   </label>
@@ -779,7 +834,9 @@ export function WalletAndReferralView({
                     value={depositRef}
                     onChange={(e) => setDepositRef(e.target.value)}
                     placeholder={
-                      depositMethod === 'PhonePe'
+                      depositMethod === 'NayaPay'
+                        ? 'e.g. 84920194712'
+                        : depositMethod === 'PhonePe'
                         ? 'e.g. 432198765432'
                         : 'e.g. 0x... or TRC20 TxID'
                     }
@@ -834,8 +891,8 @@ export function WalletAndReferralView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                {(['UPI', 'PhonePe', 'USDT'] as const).map((m) => (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['NayaPay', 'UPI', 'PhonePe', 'USDT'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -889,6 +946,8 @@ export function WalletAndReferralView({
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   {withdrawMethod === 'USDT'
                     ? 'USDT Wallet Address & Network (TRC20 / BEP20)'
+                    : withdrawMethod === 'NayaPay'
+                    ? 'NayaPay Account Number / Mobile'
                     : withdrawMethod === 'PhonePe'
                     ? 'PhonePe Number or UPI ID'
                     : 'Your UPI ID'}
@@ -900,11 +959,18 @@ export function WalletAndReferralView({
                   placeholder={
                     withdrawMethod === 'USDT'
                       ? 'e.g. T... (TRC20)'
+                      : withdrawMethod === 'NayaPay'
+                      ? 'e.g. 0300-1234567'
                       : 'e.g. name@ybl / 9876543210'
                   }
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
                   required
                 />
+                {withdrawMethod === 'NayaPay' && withdrawApproxPkr > 0 && (
+                  <p className="mt-1.5 text-xs font-mono font-semibold text-violet-700">
+                    Estimated NayaPay payout: Rs {withdrawApproxPkr.toLocaleString('en-PK')} PKR
+                  </p>
+                )}
               </div>
 
               <button

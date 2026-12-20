@@ -631,7 +631,7 @@ export function AdminPanel({
             { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
             { id: 'store', label: 'Store & Support' },
-            { id: 'payments', label: 'PhonePe / USDT' },
+            { id: 'payments', label: 'NayaPay / PhonePe / USDT' },
             { id: 'backup', label: 'Backup & Reset' },
           ] as { id: AdminTab; label: string }[]
         ).map((t) => {
@@ -1467,12 +1467,7 @@ export function AdminPanel({
                       </div>
                     </div>
                     <p className="text-[11px] text-slate-600 font-mono">
-                      Store displays: ₹
-                      {convertPkrToInr(
-                        editingProduct.pricePkr,
-                        paymentSettings.pkrPerInrRate
-                      ).toLocaleString('en-IN')}{' '}
-                      INR · ${editingProduct.priceUsdt} USDT (USDT auto-calculates from INR rate)
+                      Auto-set prices: <strong className="text-violet-700">Rs {Math.round(editingProduct.pricePkr).toLocaleString('en-PK')} PKR</strong> (NayaPay) · <strong className="text-emerald-700">₹{convertPkrToInr(editingProduct.pricePkr, paymentSettings.pkrPerInrRate).toLocaleString('en-IN')} INR</strong> (PhonePe) · <strong>${editingProduct.priceUsdt} USDT</strong>
                     </p>
                   </div>
                 )}
@@ -2041,8 +2036,131 @@ export function AdminPanel({
             Update Payment Receiving Accounts & QR Codes
           </h2>
           <p className="text-xs text-slate-500 -mt-3">
-            A scannable QR code is auto-generated from your UPI ID / wallet address, or you can upload your own PhonePe / Binance QR image.
+            A scannable QR code is auto-generated from your NayaPay number / UPI ID / wallet address, or you can upload your own QR image.
           </p>
+
+          {/* NayaPay Pakistan (PKR) */}
+          <div className="pb-5 border-b border-slate-100 flex flex-col sm:flex-row gap-4 items-start">
+            <div className="flex-1 w-full space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    NayaPay Account Name (PKR)
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.nayapayTitle || ''}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        nayapayTitle: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. Muhammad Asif"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    NayaPay Number / ID
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDraft.nayapayNumber || ''}
+                    onChange={(e) =>
+                      setPaymentDraft({
+                        ...paymentDraft,
+                        nayapayNumber: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. 0300-1234567"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] font-mono text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-2.5 py-1.5">
+                Auto PKR preview: ₹1,000 INR = <strong>Rs {Math.round(1000 * (paymentDraft.pkrPerInrRate || DEFAULT_PKR_PER_INR)).toLocaleString('en-PK')} PKR</strong> on NayaPay checkout &amp; deposits.
+              </p>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    NayaPay QR Code Image (Optional)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="min-h-[34px] px-3 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                      <ImageUp className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingQrField === 'nayapayQrUrl'
+                          ? 'Uploading QR...'
+                          : 'Upload QR Image'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingQrField !== null}
+                        onChange={(e) =>
+                          handleUploadQrImage('nayapayQrUrl', 'NayaPay', e)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                    {paymentDraft.nayapayQrUrl && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          handleResetQrField('nayapayQrUrl', 'NayaPay', '')
+                        }
+                        aria-label="Reset NayaPay QR to auto"
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {(paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                  paymentDraft.nayapayQrUrl?.startsWith('qr:')) && (
+                  <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Manual NayaPay QR image saved — this exact QR appears on Checkout.
+                  </p>
+                )}
+                <input
+                  type="text"
+                  value={
+                    paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.nayapayQrUrl?.startsWith('qr:')
+                      ? ''
+                      : paymentDraft.nayapayQrUrl || ''
+                  }
+                  onChange={(e) =>
+                    setPaymentDraft({
+                      ...paymentDraft,
+                      nayapayQrUrl: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    paymentDraft.nayapayQrUrl?.startsWith('data:image/') ||
+                    paymentDraft.nayapayQrUrl?.startsWith('qr:')
+                      ? 'Uploaded manual QR active (or paste image URL to replace)'
+                      : 'Or paste https://... NayaPay QR image URL (optional)'
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                />
+              </div>
+            </div>
+            <PaymentQrBox
+              customQrUrl={paymentDraft.nayapayQrUrl}
+              qrValue={paymentDraft.nayapayNumber || 'NayaPay'}
+              label="NayaPay · Pakistan"
+              compact
+            />
+          </div>
 
           {/* PhonePe India (INR) */}
           <div className="pb-5 border-b border-slate-100 flex flex-col sm:flex-row gap-4 items-start">
@@ -2108,7 +2226,7 @@ export function AdminPanel({
               </div>
 
               <p className="text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                All storefront prices, product pages, cart &amp; checkout display exclusively in <strong>Indian Rupees (₹ INR)</strong> and <strong>USDT</strong>.
+                Auto-conversion: <strong>PhonePe</strong> charges in <strong>₹ INR</strong>, <strong>NayaPay</strong> automatically converts to <strong>Rs PKR</strong> (using the rate above), and <strong>USDT</strong> charges in <strong>$ USDT</strong>.
               </p>
 
               <div className="space-y-2">

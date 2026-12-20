@@ -7,6 +7,7 @@ import {
   ExternalLink,
   IndianRupee,
   ShieldCheck,
+  Smartphone,
   UserCheck,
   Wallet,
 } from 'lucide-react';
@@ -74,11 +75,19 @@ export function CheckoutView({
       : DEFAULT_PKR_PER_INR;
   const totalInr = convertPkrToInr(totalPkr, pkrPerInrRate);
 
+  const roundedTotalPkr = Math.round(totalPkr);
   const [initialDraft] = useState(() => loadCheckoutDraft());
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
-    initialDraft.paymentMethod === 'USDT' ? 'USDT' : 'PhonePe'
-  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
+    if (
+      initialDraft.paymentMethod === 'NayaPay' ||
+      initialDraft.paymentMethod === 'USDT' ||
+      initialDraft.paymentMethod === 'PhonePe'
+    ) {
+      return initialDraft.paymentMethod;
+    }
+    return 'PhonePe';
+  });
   const [buyerName, setBuyerName] = useState(
     () => initialDraft.buyerName || user?.name || ''
   );
@@ -135,10 +144,12 @@ export function CheckoutView({
   useEffect(() => {
     if (paymentMethod === 'USDT') {
       setAmountPaid(`$${totalUsdt.toFixed(2)} USDT`);
+    } else if (paymentMethod === 'NayaPay') {
+      setAmountPaid(`Rs ${roundedTotalPkr.toLocaleString('en-PK')} PKR`);
     } else {
       setAmountPaid(`₹${totalInr} INR`);
     }
-  }, [paymentMethod, totalUsdt, totalInr]);
+  }, [paymentMethod, totalUsdt, totalInr, roundedTotalPkr]);
 
   const handleCopy = (value: string, label: string) => {
     onCopyText(value, label);
@@ -240,32 +251,38 @@ export function CheckoutView({
               1. Select Payment Method
             </h2>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {(['PhonePe', 'USDT'] as PaymentMethod[]).map((method) => {
+            <div className="grid grid-cols-3 gap-2">
+              {(['NayaPay', 'PhonePe', 'USDT'] as PaymentMethod[]).map((method) => {
                 const active = paymentMethod === method;
                 const regionLabel =
-                  method === 'PhonePe' ? 'Indian' : 'All World';
+                  method === 'NayaPay'
+                    ? 'Pakistan · PKR'
+                    : method === 'PhonePe'
+                    ? 'Indian · INR'
+                    : 'All World';
                 return (
                   <button
                     key={method}
                     type="button"
                     onClick={() => setPaymentMethod(method)}
-                    className={`min-h-[56px] px-3 py-2 rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 ${
+                    className={`min-h-[58px] px-2 sm:px-3 py-2 rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 ${
                       active
                         ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold leading-tight">
+                    <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
                       {method === 'USDT' ? (
-                        <Wallet className="w-4 h-4 shrink-0" />
+                        <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      ) : method === 'NayaPay' ? (
+                        <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       ) : (
-                        <IndianRupee className="w-4 h-4 shrink-0" />
+                        <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       )}
                       <span className="truncate">{method}</span>
                     </span>
                     <span
-                      className={`text-[11px] font-medium leading-tight ${
+                      className={`text-[10px] sm:text-[11px] font-medium leading-tight ${
                         active ? 'text-violet-100' : 'text-slate-500'
                       }`}
                     >
@@ -278,6 +295,79 @@ export function CheckoutView({
 
             {/* Account Details & QR Code Card */}
             <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-4">
+              {paymentMethod === 'NayaPay' && (
+                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  <PaymentQrBox
+                    customQrUrl={paymentSettings.nayapayQrUrl}
+                    qrValue={paymentSettings.nayapayNumber || 'NayaPay'}
+                    label="NayaPay · Pakistan"
+                    subtitle={paymentSettings.nayapayTitle}
+                  />
+                  <div className="flex-1 w-full space-y-3 min-w-0">
+                    <div className="rounded-xl bg-violet-50 border border-violet-200 px-3.5 py-2.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-violet-700 block">
+                        Payable in Pakistani Rupees (NayaPay · Auto PKR)
+                      </span>
+                      <p className="font-display font-extrabold text-2xl text-violet-950 tabular-nums mt-0.5">
+                        Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR
+                      </p>
+                      <p className="text-[11px] font-mono text-violet-800 mt-0.5">
+                        ₹{totalInr.toLocaleString('en-IN')} INR × {pkrPerInrRate} = Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500">
+                        Account Name
+                      </span>
+                      <span className="text-sm font-semibold text-slate-900 truncate">
+                        {paymentSettings.nayapayTitle}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-500">
+                          NayaPay Number / ID
+                        </p>
+                        <p className="font-mono font-semibold text-xs sm:text-sm text-slate-900 break-all mt-0.5">
+                          {paymentSettings.nayapayNumber}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            paymentSettings.nayapayNumber,
+                            'NayaPay Number'
+                          )
+                        }
+                        className="min-h-[40px] px-3.5 rounded-xl bg-white border border-slate-200 hover:border-violet-300 text-xs font-semibold text-slate-800 flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedField === 'NayaPay Number' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span className="text-emerald-700">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Scan this QR or copy the NayaPay number above, send exact{' '}
+                      <strong className="text-slate-700">
+                        Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR
+                      </strong>
+                      , then enter your Transaction ID (TID) below.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {paymentMethod === 'PhonePe' && (
                 <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
@@ -520,7 +610,7 @@ export function CheckoutView({
                   type="text"
                   value={amountPaid}
                   onChange={(e) => setAmountPaid(e.target.value)}
-                  placeholder="e.g. ₹154 INR or $1.8 USDT"
+                  placeholder="e.g. Rs 500 PKR, ₹154 INR or $1.8 USDT"
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono tabular-nums"
                   required
                 />
@@ -602,13 +692,22 @@ export function CheckoutView({
           <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
             <span className="text-sm font-medium text-slate-600">Total</span>
             <div className="text-right tabular-nums">
-              {paymentMethod === 'PhonePe' ? (
+              {paymentMethod === 'NayaPay' ? (
+                <>
+                  <p className="font-display font-extrabold text-xl text-violet-700">
+                    Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR
+                  </p>
+                  <p className="text-xs font-mono text-slate-500">
+                    ≈ ₹{totalInr.toLocaleString('en-IN')} INR · ${totalUsdt.toFixed(2)} USDT
+                  </p>
+                </>
+              ) : paymentMethod === 'PhonePe' ? (
                 <>
                   <p className="font-display font-extrabold text-xl text-emerald-700">
                     ₹{totalInr.toLocaleString('en-IN')} INR
                   </p>
                   <p className="text-xs font-mono text-slate-500">
-                    ≈ ${totalUsdt.toFixed(2)} USDT
+                    ≈ Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR · ${totalUsdt.toFixed(2)} USDT
                   </p>
                 </>
               ) : (
@@ -617,7 +716,7 @@ export function CheckoutView({
                     ${totalUsdt.toFixed(2)} USDT
                   </p>
                   <p className="text-xs font-mono font-semibold text-slate-500">
-                    ≈ ₹{totalInr.toLocaleString('en-IN')} INR
+                    ≈ ₹{totalInr.toLocaleString('en-IN')} INR · Rs {roundedTotalPkr.toLocaleString('en-PK')} PKR
                   </p>
                 </>
               )}

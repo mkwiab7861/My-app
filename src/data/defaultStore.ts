@@ -5,7 +5,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   avatarUrl: '/src/assets/images/expert_store_logo_badge_1797475663509.jpg',
   liveOfferEnabled: true,
   liveOfferText:
-    'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog',
+    'Color Prediction ke har kism ke PDF, HTML Hack Files, Trick Videos aur bahut kuch — sab kuch aapko yahan milega!',
   supportPhone: '',
   supportTelegram: '@AsifWingoExpert',
   supportTelegramSupport: '@WinGoProAdmin',

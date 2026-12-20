@@ -7,7 +7,7 @@ export function formatProductTypeLabel(format: ProductFormat | string): string {
 
 export type CategoryFilter =
   | 'All Files'
-  | 'APK Predictor'
+  | 'HTML Hack'
   | 'Trick Videos'
   | 'PDF Learning';
 
@@ -27,6 +27,19 @@ export function convertPkrToInr(
       ? pkrPerInrRate
       : DEFAULT_PKR_PER_INR;
   return Math.max(1, Math.round(amount / rate));
+}
+
+export function convertInrToPkr(
+  inrAmount: number,
+  pkrPerInrRate?: number
+): number {
+  const amount = Number(inrAmount) || 0;
+  if (amount <= 0) return 0;
+  const rate =
+    typeof pkrPerInrRate === 'number' && pkrPerInrRate > 0
+      ? pkrPerInrRate
+      : DEFAULT_PKR_PER_INR;
+  return Math.max(1, Math.round(amount * rate));
 }
 
 export function convertPkrToUsdt(
@@ -257,6 +270,7 @@ export type WalletTxStatus = 'Pending' | 'Approved' | 'Rejected';
 export type WalletTxDirection = 'credit' | 'debit';
 
 export type WalletTxMethod =
+  | 'NayaPay'
   | 'PhonePe'
   | 'USDT'
   | 'UPI'

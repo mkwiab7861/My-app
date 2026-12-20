@@ -119,7 +119,7 @@ import { sendOrderEmailAlert } from './utils/orderAlerts';
 
 const CATEGORY_FILTERS: CategoryFilter[] = [
   'All Files',
-  'APK Predictor',
+  'HTML Hack',
   'Trick Videos',
   'PDF Learning',
 ];
@@ -830,7 +830,9 @@ export default function App() {
     return products.filter((product) => {
       const matchesCategory =
         activeCategory === 'All Files' ||
-        (activeCategory === 'APK Predictor' && product.format === 'APK') ||
+        (activeCategory === 'HTML Hack' &&
+          (product.format === 'HTML' ||
+            /\.html?$/i.test(product.fileName || ''))) ||
         (activeCategory === 'Trick Videos' && product.format === 'VIDEO') ||
         (activeCategory === 'PDF Learning' &&
           (product.format === 'PDF' || product.format === 'TOOL'));
@@ -1337,28 +1339,43 @@ export default function App() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
             {storeSettings.liveOfferEnabled &&
               storeSettings.liveOfferText.trim() && (
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0E0A24] via-[#1D1347] to-[#271659] border border-amber-300/25 text-white px-4 py-3.5 shadow-sm flex items-center gap-3.5">
+                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B0720] via-[#1E114F] to-[#3B0F5C] border border-amber-300/45 text-white px-4 py-4 sm:px-5 sm:py-4.5 shadow-lg shadow-violet-950/25 flex items-center gap-3.5 sm:gap-4 ring-1 ring-inset ring-white/10">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -right-10 -top-10 w-40 h-40 rounded-full bg-amber-400/15 blur-2xl"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-violet-500/20 blur-2xl"
+                    className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-amber-400/20 blur-3xl"
                   />
-                  <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300/25 to-amber-500/10 border border-amber-300/35 flex items-center justify-center shrink-0 shadow-xs">
-                    <Flame className="w-4 h-4 text-amber-300" />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-10 -bottom-12 w-44 h-44 rounded-full bg-fuchsia-500/25 blur-3xl"
+                  />
+                  <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-amber-300/30 via-amber-400/15 to-violet-500/20 border border-amber-300/45 flex items-center justify-center shrink-0 shadow-sm shadow-amber-500/20">
+                    <Flame className="w-5 h-5 text-amber-300 drop-shadow-[0_0_8px_rgba(252,211,77,0.65)]" />
                   </div>
                   <div className="relative min-w-0 flex-1">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-amber-300 block">
-                      Live Offer
-                    </span>
-                    <p className="mt-0.5 text-xs sm:text-sm font-medium text-slate-100 leading-snug">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-300">
+                        Live Offer
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="w-1 h-1 rounded-full bg-amber-200/70"
+                      />
+                      <span className="text-[11px] font-medium tracking-wide text-violet-200">
+                        PDF · HTML Hack · Videos · Tricks
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] sm:text-[15px] font-semibold text-white leading-snug tracking-[0.005em] drop-shadow-xs">
                       {storeSettings.liveOfferText ===
                         'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now' ||
                       storeSettings.liveOfferText ===
-                        'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog'
-                        ? 'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog'
+                        'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog' ||
+                      storeSettings.liveOfferText ===
+                        'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog'
+                        ? 'Color Prediction ke har kism ke PDF, HTML Hack Files, Trick Videos aur bahut kuch — sab kuch aapko yahan milega!'
                         : storeSettings.liveOfferText}
                     </p>
                   </div>

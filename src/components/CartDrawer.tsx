@@ -93,7 +93,7 @@ export function CartDrawer({
                 Your cart is empty
               </p>
               <p className="mt-1 text-xs text-slate-500 max-w-[240px]">
-                Add any paid APK, HTML analyzer, or video guide to checkout with PhonePe (Indian) or USDT (All World).
+                Add any paid APK, HTML analyzer, or video guide to checkout with NayaPay (Pakistan · PKR), PhonePe (Indian · INR), or USDT (All World).
               </p>
             </div>
           ) : (
