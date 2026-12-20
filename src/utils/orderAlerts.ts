@@ -12,6 +12,7 @@ export interface OrderAlertPayload {
   transactionId: string;
   totalPkr: number;
   totalUsdt: number;
+  pkrPerInrRate?: number;
   items: OrderItem[];
 }
 
@@ -37,6 +38,7 @@ export async function sendOrderEmailAlert(
         transactionId: payload.transactionId,
         totalPkr: payload.totalPkr,
         totalUsdt: payload.totalUsdt,
+        pkrPerInrRate: payload.pkrPerInrRate,
         items: payload.items.map((item) => ({
           title: item.title,
           fileName: item.fileName,

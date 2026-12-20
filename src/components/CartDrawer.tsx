@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { CartItem, formatProductTypeLabel, Product } from '../types/store';
+import { CartItem, convertPkrToInr, formatProductTypeLabel, Product } from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface CartDrawerProps {
   open: boolean;
   cart: CartItem[];
   products: Product[];
+  pkrPerInrRate?: number;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
@@ -17,6 +18,7 @@ export function CartDrawer({
   open,
   cart,
   products,
+  pkrPerInrRate,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -91,7 +93,7 @@ export function CartDrawer({
                 Your cart is empty
               </p>
               <p className="mt-1 text-xs text-slate-500 max-w-[240px]">
-                Add any paid APK, HTML analyzer, or video guide to checkout with NayaPay (Pakistani), PhonePe (Indian), or USDT (All World).
+                Add any paid APK, HTML analyzer, or video guide to checkout with PhonePe (Indian) or USDT (All World).
               </p>
             </div>
           ) : (
@@ -117,7 +119,7 @@ export function CartDrawer({
                   </h3>
                   <div className="mt-1 flex items-baseline gap-2 tabular-nums">
                     <span className="text-sm font-bold text-slate-900">
-                      Rs {(product.pricePkr * quantity).toLocaleString()}
+                      ₹{convertPkrToInr(product.pricePkr * quantity, pkrPerInrRate).toLocaleString('en-IN')}
                     </span>
                     <span className="text-xs font-mono text-slate-500">
                       ${(product.priceUsdt * quantity).toFixed(1)} USDT
@@ -168,7 +170,7 @@ export function CartDrawer({
               <span className="text-slate-600 font-medium">Total Payable</span>
               <div className="text-right tabular-nums">
                 <p className="font-display font-bold text-lg text-slate-900">
-                  Rs {totalPkr.toLocaleString()}
+                  ₹{convertPkrToInr(totalPkr, pkrPerInrRate).toLocaleString('en-IN')} INR
                 </p>
                 <p className="text-xs font-mono text-violet-700">
                   ${totalUsdt.toFixed(2)} USDT

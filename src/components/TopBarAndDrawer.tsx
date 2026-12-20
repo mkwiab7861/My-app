@@ -294,51 +294,49 @@ export function TopBarAndDrawer({
                 )}
               </button>
 
-              {isAdminAccount && (
-                <div className="pt-3 mt-3 border-t border-slate-200 space-y-1.5">
+              <div className="pt-3 mt-3 border-t border-slate-200 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetDrawerOpen(false);
+                    if (isAdminAccount && adminUnlocked) {
+                      onNavigate('admin');
+                    } else {
+                      onRequestAdmin();
+                    }
+                  }}
+                  className={`w-full min-h-[46px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium transition-colors ${
+                    currentView === 'admin'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    {isAdminAccount && adminUnlocked ? (
+                      <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                    ) : (
+                      <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                    )}
+                    <span>Admin / Edit Mode</span>
+                  </span>
+                  <span className="text-[11px] opacity-75">
+                    {isAdminAccount && adminUnlocked ? 'Open' : 'Locked'}
+                  </span>
+                </button>
+
+                {isAdminAccount && adminUnlocked && (
                   <button
                     type="button"
                     onClick={() => {
+                      onLockAdmin();
                       onSetDrawerOpen(false);
-                      if (adminUnlocked) {
-                        onNavigate('admin');
-                      } else {
-                        onRequestAdmin();
-                      }
                     }}
-                    className={`w-full min-h-[46px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium transition-colors ${
-                      currentView === 'admin'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
-                    }`}
+                    className="w-full min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 text-left"
                   >
-                    <span className="flex items-center gap-3">
-                      {adminUnlocked ? (
-                        <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                      ) : (
-                        <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-                      )}
-                      <span>Admin / Edit Mode</span>
-                    </span>
-                    <span className="text-[11px] opacity-75">
-                      {adminUnlocked ? 'Open' : 'Locked'}
-                    </span>
+                    Lock Admin Mode
                   </button>
-
-                  {adminUnlocked && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onLockAdmin();
-                        onSetDrawerOpen(false);
-                      }}
-                      className="w-full min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 text-left"
-                    >
-                      Lock Admin Mode
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
             </nav>
 
             <div className="p-4 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 space-y-1.5">

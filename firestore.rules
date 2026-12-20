@@ -323,7 +323,7 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == orderId &&
-        incoming().paymentMethod in ['NayaPay', 'PhonePe', 'USDT'] &&
+        incoming().paymentMethod in ['PhonePe', 'USDT'] &&
         incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
         (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&

@@ -1,11 +1,12 @@
 import { memo, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, ShoppingCart } from 'lucide-react';
-import { formatProductTypeLabel, Product } from '../types/store';
+import { convertPkrToInr, formatProductTypeLabel, Product } from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductCardProps {
   product: Product;
   storeAvatarUrl?: string;
+  pkrPerInrRate?: number;
   onViewProduct: (product: Product) => void;
   onDownloadFree: (product: Product) => void;
   onAddToCart: (product: Product) => void;
@@ -14,6 +15,7 @@ interface ProductCardProps {
 export const ProductCard = memo(function ProductCard({
   product,
   storeAvatarUrl,
+  pkrPerInrRate,
   onViewProduct,
   onDownloadFree,
   onAddToCart,
@@ -232,11 +234,11 @@ export const ProductCard = memo(function ProductCard({
               {product.originalPricePkr &&
                 product.originalPricePkr > product.pricePkr && (
                   <span className="text-[11px] sm:text-xs text-slate-400 line-through">
-                    Rs {product.originalPricePkr.toLocaleString()}
+                    ₹{convertPkrToInr(product.originalPricePkr, pkrPerInrRate).toLocaleString('en-IN')}
                   </span>
                 )}
               <span className="text-sm sm:text-base font-display font-extrabold text-emerald-600">
-                Rs {product.pricePkr.toLocaleString()}
+                ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
               </span>
               <span className="text-[10px] sm:text-xs font-mono font-medium text-slate-500">
                 ${product.priceUsdt.toFixed(1)} USDT

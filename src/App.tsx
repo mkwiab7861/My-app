@@ -333,7 +333,11 @@ export default function App() {
       try {
         const search = new URLSearchParams(window.location.search);
         const hash = (window.location.hash || '').toLowerCase();
-        if (search.get('owner') === '1' || hash === '#admin') {
+        if (
+          search.get('owner') === '1' ||
+          hash === '#admin' ||
+          hash === '#v=admin'
+        ) {
           setPasscodeModalOpen(true);
         }
       } catch {
@@ -368,10 +372,11 @@ export default function App() {
     }
   }, [storeHydrated, initialNav.scrollY]);
 
-  // Redirect away from admin only after auth resolves and user isn't admin
+  // Redirect away from admin only after auth resolves and user isn't admin (and prompt owner login)
   useEffect(() => {
     if (!authReady) return;
     if (currentView === 'admin' && (!isAdminAccount || !adminUnlocked)) {
+      setPasscodeModalOpen(true);
       setCurrentView('catalog');
     }
   }, [authReady, currentView, isAdminAccount, adminUnlocked]);
@@ -910,6 +915,7 @@ export default function App() {
         transactionId: payload.transactionId,
         totalPkr: payload.totalPkr,
         totalUsdt: payload.totalUsdt,
+        pkrPerInrRate: paymentSettings.pkrPerInrRate,
         items: payload.items,
       });
       if (!user) {
@@ -1354,6 +1360,7 @@ export default function App() {
                         ? '/src/assets/images/expert_store_logo_badge_1797475663509.jpg'
                         : storeSettings.avatarUrl
                     }
+                    pkrPerInrRate={paymentSettings.pkrPerInrRate}
                     onViewProduct={handleViewProduct}
                     onDownloadFree={handleDownloadFree}
                     onAddToCart={handleAddToCart}
@@ -1511,19 +1518,17 @@ export default function App() {
             >
               My Orders
             </button>
-            {isAdminAccount && (
-              <button
-                type="button"
-                onClick={() =>
-                  adminUnlocked
-                    ? navigateTo('admin')
-                    : setPasscodeModalOpen(true)
-                }
-                className="hover:text-slate-900 transition-colors"
-              >
-                {adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                isAdminAccount && adminUnlocked
+                  ? navigateTo('admin')
+                  : setPasscodeModalOpen(true)
+              }
+              className="hover:text-slate-900 transition-colors"
+            >
+              {isAdminAccount && adminUnlocked ? 'Admin Panel' : 'Admin Mode'}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1543,6 +1548,7 @@ export default function App() {
         open={cartOpen}
         cart={cart}
         products={products}
+        pkrPerInrRate={paymentSettings.pkrPerInrRate}
         onClose={() => setCartOpen(false)}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}

@@ -331,6 +331,12 @@ async function startServer() {
       Number.isFinite(totalUsdtNum) && totalUsdtNum >= 0
         ? Math.round(totalUsdtNum * 100) / 100
         : 0;
+    const rawInrRate = Number(body.pkrPerInrRate);
+    const pkrPerInrRate =
+      Number.isFinite(rawInrRate) && rawInrRate > 0 ? rawInrRate : 3.25;
+    const toInr = (val: number) =>
+      val <= 0 ? 0 : Math.max(1, Math.round(val / pkrPerInrRate));
+    const totalInr = toInr(totalPkr);
     const items = sanitizeItems(body.items);
 
     if (
@@ -395,12 +401,12 @@ async function startServer() {
       `Payment Method: ${methodText}`,
       `Amount Paid: ${amountPaid}`,
       `Transaction ID (TID / UTR): ${transactionId}`,
-      `Order Total: Rs ${totalPkr.toLocaleString()} PKR / $${totalUsdt.toFixed(2)} USDT`,
+      `Order Total: ₹${totalInr.toLocaleString('en-IN')} INR / $${totalUsdt.toFixed(2)} USDT`,
       ``,
       `Items Ordered:`,
       ...items.map(
         (it, i) =>
-          `${i + 1}. ${it.title} (${it.format}) x${it.quantity} — Rs ${it.pricePkr.toLocaleString()} / $${it.priceUsdt.toFixed(2)}`
+          `${i + 1}. ${it.title} (${it.format}) x${it.quantity} — ₹${toInr(it.pricePkr).toLocaleString('en-IN')} INR / $${it.priceUsdt.toFixed(2)}`
       ),
       ...(approveUrl
         ? [``, `Approve Order Directly: ${approveUrl}`]
@@ -417,7 +423,7 @@ async function startServer() {
               <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(it.format)}${it.fileName ? ` · ${escapeHtml(it.fileName)}` : ''}</div>
             </td>
             <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#334155;text-align:center;">x${it.quantity}</td>
-            <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;text-align:right;white-space:nowrap;">Rs ${it.pricePkr.toLocaleString()}<br><span style="font-size:11px;color:#64748b;">$${it.priceUsdt.toFixed(2)}</span></td>
+            <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;text-align:right;white-space:nowrap;">₹${toInr(it.pricePkr).toLocaleString('en-IN')} INR<br><span style="font-size:11px;color:#64748b;">$${it.priceUsdt.toFixed(2)}</span></td>
           </tr>`
       )
       .join('');
@@ -465,7 +471,7 @@ async function startServer() {
             </tr>
             <tr>
               <td style="padding:6px 0;color:#64748b;">Order Total</td>
-              <td style="padding:6px 0;color:#0f172a;">Rs ${totalPkr.toLocaleString()} PKR · $${totalUsdt.toFixed(2)} USDT</td>
+              <td style="padding:6px 0;color:#0f172a;">₹${totalInr.toLocaleString('en-IN')} INR · $${totalUsdt.toFixed(2)} USDT</td>
             </tr>
           </table>
 
