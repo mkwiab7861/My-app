@@ -230,19 +230,24 @@ export const ProductCard = memo(function ProductCard({
               </span>
             </div>
           ) : (
-            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-              {product.originalPricePkr &&
-                product.originalPricePkr > product.pricePkr && (
-                  <span className="text-[11px] sm:text-xs text-slate-400 line-through">
-                    ₹{convertPkrToInr(product.originalPricePkr, pkrPerInrRate).toLocaleString('en-IN')}
-                  </span>
-                )}
-              <span className="text-sm sm:text-base font-display font-extrabold text-emerald-600">
-                ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
-              </span>
-              <span className="text-[10px] sm:text-xs font-mono font-medium text-slate-500">
-                ${product.priceUsdt.toFixed(1)} USDT
-              </span>
+            <div className="space-y-0.5 tabular-nums">
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                {product.originalPricePkr &&
+                  product.originalPricePkr > product.pricePkr && (
+                    <span className="text-[11px] sm:text-xs text-slate-400 line-through">
+                      ₹{convertPkrToInr(product.originalPricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                    </span>
+                  )}
+                <span className="text-sm sm:text-base font-display font-extrabold text-emerald-600">
+                  ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                </span>
+                <span className="text-[10px] sm:text-xs font-mono font-medium text-slate-500">
+                  ${product.priceUsdt.toFixed(1)} USDT
+                </span>
+              </div>
+              <p className="text-[10px] sm:text-[11px] font-mono text-slate-400 leading-tight">
+                ≈ Rs {Math.round(product.pricePkr).toLocaleString('en-PK')} PKR
+              </p>
             </div>
           )}
         </div>

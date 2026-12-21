@@ -692,8 +692,8 @@ export function CheckoutView({
                   <p className="text-sm font-bold text-slate-900">
                     ₹{convertPkrToInr(item.pricePkr * item.quantity, pkrPerInrRate).toLocaleString('en-IN')}
                   </p>
-                  <p className="text-xs font-mono text-slate-500">
-                    ${(item.priceUsdt * item.quantity).toFixed(1)}
+                  <p className="text-[11px] font-mono text-slate-500">
+                    ${(item.priceUsdt * item.quantity).toFixed(1)} · Rs {Math.round(item.pricePkr * item.quantity).toLocaleString('en-PK')}
                   </p>
                 </div>
               </div>

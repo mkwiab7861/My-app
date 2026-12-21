@@ -1608,6 +1608,7 @@ export default function App() {
             orders={userOrders}
             walletBalanceInr={walletSummary.balanceInr}
             commissionPercent={referralSettings.commissionPercent}
+            pkrPerInrRate={paymentSettings.pkrPerInrRate}
             onBackToCatalog={() => navigateTo('catalog')}
             onOpenAuth={() => setAuthModalOpen(true)}
             onUpdateProfile={async (name, contact) => {

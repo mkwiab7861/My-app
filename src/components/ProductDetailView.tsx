@@ -336,6 +336,9 @@ export function ProductDetailView({
                       ${product.priceUsdt.toFixed(1)} USDT
                     </span>
                   </div>
+                  <p className="mt-0.5 text-[11px] sm:text-xs font-mono text-slate-500 tabular-nums">
+                    ≈ Rs {Math.round(product.pricePkr).toLocaleString('en-PK')} PKR (Pakistani Rupees)
+                  </p>
                   <p className="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
                     <CreditCard className="w-3.5 h-3.5 text-violet-700 shrink-0" />
                     <span>

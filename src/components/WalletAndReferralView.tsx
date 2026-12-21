@@ -321,6 +321,9 @@ export function WalletAndReferralView({
               <p className="mt-1.5 font-display font-extrabold text-2xl tabular-nums">
                 ₹{walletSummary.balanceInr.toLocaleString('en-IN')}
               </p>
+              <p className="text-[10px] font-mono text-emerald-100/90 tabular-nums">
+                ≈ Rs {convertInrToPkr(walletSummary.balanceInr, inrRate).toLocaleString('en-PK')} PKR
+              </p>
               {pendingWithdrawSum > 0 && (
                 <p className="mt-0.5 text-[11px] text-emerald-100 tabular-nums">
                   ₹{pendingWithdrawSum.toLocaleString('en-IN')} pending payout
@@ -336,7 +339,10 @@ export function WalletAndReferralView({
               <p className="mt-1.5 font-display font-bold text-xl text-violet-700 tabular-nums">
                 ₹{walletSummary.totalReferralEarnedInr.toLocaleString('en-IN')}
               </p>
-              <p className="text-[11px] text-slate-500 tabular-nums">
+              <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                ≈ Rs {convertInrToPkr(walletSummary.totalReferralEarnedInr, inrRate).toLocaleString('en-PK')} PKR
+              </p>
+              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
                 {walletSummary.referralCount} verified orders
               </p>
             </div>
@@ -349,7 +355,10 @@ export function WalletAndReferralView({
               <p className="mt-1.5 font-display font-bold text-xl text-slate-900 tabular-nums">
                 ₹{walletSummary.totalDepositedInr.toLocaleString('en-IN')}
               </p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                ≈ Rs {convertInrToPkr(walletSummary.totalDepositedInr, inrRate).toLocaleString('en-PK')} PKR
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Min ₹{referralSettings.minDepositInr}
               </p>
             </div>
@@ -362,7 +371,10 @@ export function WalletAndReferralView({
               <p className="mt-1.5 font-display font-bold text-xl text-slate-900 tabular-nums">
                 ₹{walletSummary.totalWithdrawnInr.toLocaleString('en-IN')}
               </p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                ≈ Rs {convertInrToPkr(walletSummary.totalWithdrawnInr, inrRate).toLocaleString('en-PK')} PKR
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Min ₹{referralSettings.minWithdrawInr}
               </p>
             </div>
@@ -647,7 +659,10 @@ export function WalletAndReferralView({
                   </h2>
                   <p className="text-xs text-slate-500">
                     Minimum deposit: ₹
-                    {referralSettings.minDepositInr.toLocaleString('en-IN')} INR
+                    {referralSettings.minDepositInr.toLocaleString('en-IN')} INR{' '}
+                    <span className="text-[11px] font-mono text-slate-400">
+                      (≈ Rs {convertInrToPkr(referralSettings.minDepositInr, inrRate).toLocaleString('en-PK')} PKR)
+                    </span>
                   </p>
                 </div>
               </div>
@@ -896,15 +911,21 @@ export function WalletAndReferralView({
                   </h2>
                   <p className="text-xs text-slate-500">
                     Minimum withdrawal: ₹
-                    {referralSettings.minWithdrawInr.toLocaleString('en-IN')} INR
+                    {referralSettings.minWithdrawInr.toLocaleString('en-IN')} INR{' '}
+                    <span className="text-[11px] font-mono text-slate-400">
+                      (≈ Rs {convertInrToPkr(referralSettings.minWithdrawInr, inrRate).toLocaleString('en-PK')} PKR)
+                    </span>
                   </p>
                 </div>
                 <div className="text-right tabular-nums">
                   <span className="text-[11px] text-slate-500 block">
                     Available to Withdraw
                   </span>
-                  <span className="font-display font-extrabold text-lg text-emerald-700">
+                  <span className="font-display font-extrabold text-lg text-emerald-700 block leading-tight">
                     ₹{availableToWithdraw.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    ≈ Rs {convertInrToPkr(availableToWithdraw, inrRate).toLocaleString('en-PK')} PKR
                   </span>
                 </div>
               </div>
@@ -1093,18 +1114,23 @@ export function WalletAndReferralView({
                           </div>
                         )}
                       </div>
-                      <span
-                        className={`font-mono font-bold text-sm tabular-nums shrink-0 ${
-                          tx.status === 'Rejected'
-                            ? 'text-slate-400 line-through'
-                            : isCredit
-                            ? 'text-emerald-700'
-                            : 'text-slate-900'
-                        }`}
-                      >
-                        {isCredit ? '+' : '-'}₹
-                        {tx.amountInr.toLocaleString('en-IN')}
-                      </span>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <span
+                          className={`font-mono font-bold text-sm block ${
+                            tx.status === 'Rejected'
+                              ? 'text-slate-400 line-through'
+                              : isCredit
+                              ? 'text-emerald-700'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {isCredit ? '+' : '-'}₹
+                          {tx.amountInr.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400 block">
+                          ≈ Rs {convertInrToPkr(tx.amountInr, inrRate).toLocaleString('en-PK')} PKR
+                        </span>
+                      </div>
                     </div>
                   );
                 })}

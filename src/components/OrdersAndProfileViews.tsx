@@ -13,6 +13,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  convertInrToPkr,
+  DEFAULT_PKR_PER_INR,
   formatProductTypeLabel,
   Order,
   OrderItem,
@@ -286,6 +288,7 @@ interface ProfileViewProps {
   orders: Order[];
   walletBalanceInr?: number;
   commissionPercent?: number;
+  pkrPerInrRate?: number;
   onBackToCatalog: () => void;
   onOpenAuth: () => void;
   onUpdateProfile: (name: string, contact: string) => void;
@@ -299,6 +302,7 @@ export function ProfileView({
   orders,
   walletBalanceInr = 0,
   commissionPercent = 10,
+  pkrPerInrRate = DEFAULT_PKR_PER_INR,
   onBackToCatalog,
   onOpenAuth,
   onUpdateProfile,
@@ -443,8 +447,11 @@ export function ProfileView({
               </div>
               <div className="text-right shrink-0 tabular-nums">
                 <span className="text-[11px] text-emerald-100 block">Balance</span>
-                <span className="font-display font-extrabold text-lg">
+                <span className="font-display font-extrabold text-lg block leading-tight">
                   ₹{walletBalanceInr.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[10px] font-mono text-emerald-100/90">
+                  ≈ Rs {convertInrToPkr(walletBalanceInr, pkrPerInrRate).toLocaleString('en-PK')} PKR
                 </span>
               </div>
             </button>

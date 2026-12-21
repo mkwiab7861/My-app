@@ -117,13 +117,18 @@ export function CartDrawer({
                   <h3 className="font-display font-semibold text-sm text-slate-900 truncate">
                     {product.title}
                   </h3>
-                  <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                    <span className="text-sm font-bold text-slate-900">
-                      ₹{convertPkrToInr(product.pricePkr * quantity, pkrPerInrRate).toLocaleString('en-IN')}
-                    </span>
-                    <span className="text-xs font-mono text-slate-500">
-                      ${(product.priceUsdt * quantity).toFixed(1)} USDT
-                    </span>
+                  <div className="mt-1 space-y-0.5 tabular-nums">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        ₹{convertPkrToInr(product.pricePkr * quantity, pkrPerInrRate).toLocaleString('en-IN')}
+                      </span>
+                      <span className="text-xs font-mono text-slate-500">
+                        ${(product.priceUsdt * quantity).toFixed(1)} USDT
+                      </span>
+                    </div>
+                    <p className="text-[10px] font-mono text-slate-400">
+                      ≈ Rs {Math.round(product.pricePkr * quantity).toLocaleString('en-PK')} PKR
+                    </p>
                   </div>
 
                   <div className="mt-2.5 flex items-center justify-between">
@@ -172,8 +177,8 @@ export function CartDrawer({
                 <p className="font-display font-bold text-lg text-slate-900">
                   ₹{convertPkrToInr(totalPkr, pkrPerInrRate).toLocaleString('en-IN')} INR
                 </p>
-                <p className="text-xs font-mono text-violet-700">
-                  ${totalUsdt.toFixed(2)} USDT
+                <p className="text-[11px] font-mono text-slate-500">
+                  ≈ Rs {Math.round(totalPkr).toLocaleString('en-PK')} PKR · <span className="text-violet-700">${totalUsdt.toFixed(2)} USDT</span>
                 </p>
               </div>
             </div>
