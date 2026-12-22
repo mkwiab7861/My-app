@@ -1,6 +1,11 @@
 import { memo, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, ShoppingCart } from 'lucide-react';
-import { convertPkrToInr, formatProductTypeLabel, Product } from '../types/store';
+import { Clock, Download, Eye, ShoppingCart } from 'lucide-react';
+import {
+  convertPkrToInr,
+  formatProductTypeLabel,
+  getProductAgeInfo,
+  Product,
+} from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductCardProps {
@@ -21,6 +26,10 @@ export const ProductCard = memo(function ProductCard({
   onAddToCart,
 }: ProductCardProps) {
   const showBadge = product.isFree ? 'FREE' : product.discountBadge;
+  const ageInfo = useMemo(
+    () => getProductAgeInfo(product.createdAt),
+    [product.createdAt]
+  );
 
   const slides = useMemo(() => {
     const raw = [
@@ -165,6 +174,22 @@ export const ProductCard = memo(function ProductCard({
             </div>
           );
         })}
+
+        {ageInfo && (
+          <span
+            title={ageInfo.detailLabel}
+            className={`absolute top-2 left-2 z-20 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-[10px] font-semibold tracking-tight shadow-xs inline-flex items-center gap-1 backdrop-blur-xs ${
+              ageInfo.isToday
+                ? 'bg-emerald-600/95 text-white'
+                : ageInfo.isFresh
+                ? 'bg-violet-700/90 text-white'
+                : 'bg-slate-900/75 text-white'
+            }`}
+          >
+            <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>{ageInfo.badgeLabel}</span>
+          </span>
+        )}
 
         {showBadge && (
           <span

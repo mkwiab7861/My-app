@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   Download,
   FileText,
@@ -16,6 +17,7 @@ import {
 import {
   convertPkrToInr,
   formatProductTypeLabel,
+  getProductAgeInfo,
   Product,
   StoreSettings,
 } from '../types/store';
@@ -305,6 +307,25 @@ export function ProductDetailView({
             <h1 className="font-display font-bold text-lg sm:text-[26px] text-slate-900 leading-snug text-balance">
               {product.title}
             </h1>
+
+            {(() => {
+              const ageInfo = getProductAgeInfo(product.createdAt);
+              if (!ageInfo) return null;
+              return (
+                <div
+                  className={`mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-medium border ${
+                    ageInfo.isToday
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : ageInfo.isFresh
+                      ? 'bg-violet-50 border-violet-200 text-violet-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{ageInfo.detailLabel}</span>
+                </div>
+              );
+            })()}
 
             {/* Price & Payment Options Summary */}
             <div className="mt-2.5 sm:mt-4">

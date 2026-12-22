@@ -59,6 +59,77 @@ export function convertPkrToUsdt(
   return Math.round(raw * 10) / 10;
 }
 
+export interface ProductAgeInfo {
+  daysOld: number;
+  badgeLabel: string;
+  detailLabel: string;
+  dateLabel: string;
+  isToday: boolean;
+  isFresh: boolean;
+}
+
+export function getProductAgeInfo(createdAt?: string): ProductAgeInfo | null {
+  if (!createdAt) return null;
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const itemStart = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  ).getTime();
+  const daysOld = Math.max(0, Math.floor((todayStart - itemStart) / 86400000));
+
+  const dateLabel = parsed.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  if (daysOld === 0) {
+    return {
+      daysOld: 0,
+      badgeLabel: 'Aaj ka · Today',
+      detailLabel: `Today (New) · Listed ${dateLabel}`,
+      dateLabel,
+      isToday: true,
+      isFresh: true,
+    };
+  }
+  if (daysOld === 1) {
+    return {
+      daysOld: 1,
+      badgeLabel: '1 day old',
+      detailLabel: `1 day old (Yesterday) · Listed ${dateLabel}`,
+      dateLabel,
+      isToday: false,
+      isFresh: true,
+    };
+  }
+  if (daysOld < 30) {
+    return {
+      daysOld,
+      badgeLabel: `${daysOld} days old`,
+      detailLabel: `${daysOld} days old · Listed ${dateLabel}`,
+      dateLabel,
+      isToday: false,
+      isFresh: daysOld <= 3,
+    };
+  }
+  const months = Math.floor(daysOld / 30);
+  const monthText = months === 1 ? '1 month' : `${months} months`;
+  return {
+    daysOld,
+    badgeLabel: `${daysOld}d old`,
+    detailLabel: `${daysOld} days old (${monthText}) · Listed ${dateLabel}`,
+    dateLabel,
+    isToday: false,
+    isFresh: false,
+  };
+}
+
 export type OrderStatus = 'Pending Verification' | 'Verified / Approved';
 
 export type AppView =
