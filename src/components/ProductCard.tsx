@@ -175,22 +175,6 @@ export const ProductCard = memo(function ProductCard({
           );
         })}
 
-        {ageInfo && (
-          <span
-            title={ageInfo.detailLabel}
-            className={`absolute top-2 left-2 z-20 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-[10px] font-semibold tracking-tight shadow-xs inline-flex items-center gap-1 backdrop-blur-xs ${
-              ageInfo.isToday
-                ? 'bg-emerald-600/95 text-white'
-                : ageInfo.isFresh
-                ? 'bg-violet-700/90 text-white'
-                : 'bg-slate-900/75 text-white'
-            }`}
-          >
-            <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-            <span>{ageInfo.badgeLabel}</span>
-          </span>
-        )}
-
         {showBadge && (
           <span
             className={`absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs ${
@@ -243,6 +227,22 @@ export const ProductCard = memo(function ProductCard({
         {!product.isFree && product.offerTag && (
           <p className="mt-1 text-[11px] font-semibold text-orange-600 line-clamp-1">
             {product.offerTag}
+          </p>
+        )}
+
+        {ageInfo && (
+          <p
+            title={ageInfo.detailLabel}
+            className={`mt-1 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium leading-tight ${
+              ageInfo.isToday
+                ? 'text-emerald-700'
+                : ageInfo.isFresh
+                ? 'text-violet-700'
+                : 'text-slate-500'
+            }`}
+          >
+            <Clock className="w-3 h-3 shrink-0" />
+            <span className="truncate">{ageInfo.badgeLabel}</span>
           </p>
         )}
 
