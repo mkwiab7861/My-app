@@ -83,7 +83,7 @@ export function TopBarAndDrawer({
           className={`font-display font-extrabold tracking-[-0.025em] leading-none whitespace-nowrap truncate ${sizeClass}`}
         >
           <span className="text-slate-950">Expert</span>{' '}
-          <span className="bg-gradient-to-r from-violet-700 via-indigo-700 to-amber-600 bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-teal-600 via-cyan-500 to-slate-900 bg-clip-text text-transparent">
             Store
           </span>
         </span>
@@ -91,7 +91,7 @@ export function TopBarAndDrawer({
     }
     return (
       <span
-        className={`font-display font-extrabold tracking-[-0.02em] leading-none bg-gradient-to-r from-slate-950 via-violet-800 to-indigo-700 bg-clip-text text-transparent whitespace-nowrap truncate ${sizeClass}`}
+        className={`font-display font-extrabold tracking-[-0.02em] leading-none bg-gradient-to-r from-slate-950 via-teal-700 to-cyan-600 bg-clip-text text-transparent whitespace-nowrap truncate ${sizeClass}`}
       >
         {displayStoreName}
       </span>
@@ -137,8 +137,8 @@ export function TopBarAndDrawer({
               onClick={handleBrandTap}
               className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-violet-600 rounded-xl py-1 pr-1 group"
             >
-              <div className="w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-br from-amber-300 via-violet-500 to-indigo-700 shadow-sm shrink-0 group-hover:scale-[1.03] transition-transform">
-                <div className="w-full h-full rounded-full overflow-hidden bg-[#120C2C]">
+              <div className="w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-br from-slate-900 via-cyan-400 to-teal-600 shadow-sm shrink-0 group-hover:scale-[1.03] transition-transform">
+                <div className="w-full h-full rounded-full overflow-hidden bg-slate-950">
                   <ResilientImage
                     src={displayAvatarUrl}
                     alt={displayStoreName}
@@ -160,10 +160,10 @@ export function TopBarAndDrawer({
                   adminUnlocked ? handleNav('admin') : onRequestAdmin()
                 }
                 aria-label="Open Admin Panel"
-                className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
+                className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-transform active:scale-[0.98] ${
                   currentView === 'admin'
-                    ? 'bg-violet-700 text-white shadow-xs'
-                    : 'bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100'
+                    ? 'btn-3d-teal text-white'
+                    : 'bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100'
                 }`}
               >
                 {adminUnlocked ? (
@@ -179,11 +179,11 @@ export function TopBarAndDrawer({
               type="button"
               onClick={onOpenCart}
               aria-label={`Shopping cart with ${cartCount} items`}
-              className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-violet-600"
+              className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-teal-50 hover:text-teal-700 active:scale-95 transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
             >
               <ShoppingCart className="w-5 h-5" />
               {cartCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-violet-700 text-white text-[11px] font-semibold tabular-nums flex items-center justify-center leading-none">
+                <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-teal-600 text-white text-[11px] font-semibold tabular-nums flex items-center justify-center leading-none shadow-xs">
                   {cartCount}
                 </span>
               )}
@@ -192,7 +192,7 @@ export function TopBarAndDrawer({
             <button
               type="button"
               onClick={user ? () => handleNav('profile') : onOpenAuth}
-              className="min-h-[40px] px-3 sm:px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-violet-600"
+              className="btn-3d-dark min-h-[40px] px-3 sm:px-3.5 rounded-xl text-white border border-slate-800 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 active:translate-y-[1px] active:scale-[0.98] transition-transform focus-visible:outline-2 focus-visible:outline-teal-600"
             >
               <User className="w-4 h-4 shrink-0" />
               <span className="max-w-[96px] truncate">

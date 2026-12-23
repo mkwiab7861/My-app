@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, ChevronRight, Sparkles, X } from 'lucide-react';
 import {
   formatProductTypeLabel,
@@ -38,7 +38,7 @@ function formatRelativeTime(isoDate: string): string {
   return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-export function RealActivityTicker({
+export const RealActivityTicker = memo(function RealActivityTicker({
   products,
   activities,
   onOpenProduct,
@@ -95,11 +95,12 @@ export function RealActivityTicker({
     if (items.length <= 1 || dismissed) return;
     let swapTimer: number | undefined;
     const interval = window.setInterval(() => {
+      if (document.hidden) return;
       setVisible(false);
       swapTimer = window.setTimeout(() => {
         setActiveIndex((prev) => (prev + 1) % items.length);
         setVisible(true);
-      }, 220);
+      }, 180);
     }, 4500);
     return () => {
       window.clearInterval(interval);
@@ -115,12 +116,12 @@ export function RealActivityTicker({
   const isOrder = current.kind === 'verified_order';
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-2.5 sm:pt-3">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-2 sm:pt-2.5">
       <div
-        className={`flex items-center gap-2 sm:gap-2.5 rounded-xl border px-2.5 sm:px-3.5 py-2 shadow-xs transition-all duration-200 ${
+        className={`flex items-center gap-2 rounded-xl border px-2.5 sm:px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-colors duration-200 ${
           isOrder
-            ? 'bg-emerald-50/90 border-emerald-200/80 text-emerald-950'
-            : 'bg-white border-violet-200/80 text-slate-900'
+            ? 'bg-emerald-50/95 border-emerald-200/80 text-emerald-950'
+            : 'bg-white border-teal-200/80 text-slate-900'
         }`}
         role="status"
         aria-live="polite"
@@ -128,15 +129,15 @@ export function RealActivityTicker({
         <button
           type="button"
           onClick={() => onOpenProduct(current.productId)}
-          className={`flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5 text-left transition-all duration-200 ${
-            visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
+          className={`flex-1 min-w-0 flex items-center gap-2 text-left transition-[opacity,transform] duration-180 ${
+            visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-0.5'
           }`}
         >
           <span
-            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] ${
               isOrder
                 ? 'bg-emerald-600 text-white'
-                : 'bg-violet-600 text-white'
+                : 'bg-gradient-to-b from-slate-800 to-slate-950 text-cyan-300'
             }`}
           >
             {isOrder ? (
@@ -149,7 +150,7 @@ export function RealActivityTicker({
           <span className="min-w-0 flex-1 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs leading-snug">
             <span
               className={`font-bold shrink-0 ${
-                isOrder ? 'text-emerald-700' : 'text-violet-700'
+                isOrder ? 'text-emerald-700' : 'text-teal-700'
               }`}
             >
               {isOrder ? 'Verified Order' : 'New Listing'}
@@ -179,4 +180,4 @@ export function RealActivityTicker({
       </div>
     </div>
   );
-}
+});

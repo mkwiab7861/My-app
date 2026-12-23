@@ -29,6 +29,7 @@ interface ResilientImageProps {
   format?: ProductFormat;
   fallbackTitle?: string;
   fillBackdrop?: boolean;
+  eager?: boolean;
   onImageLoad?: (width: number, height: number) => void;
 }
 
@@ -40,6 +41,7 @@ export function ResilientImage({
   format = 'HTML',
   fallbackTitle,
   fillBackdrop = false,
+  eager = false,
   onImageLoad,
 }: ResilientImageProps) {
   const resolvedSrc = normalizeImageUrl(src);
@@ -81,14 +83,14 @@ export function ResilientImage({
 
   if (fillBackdrop) {
     return (
-      <div className={`relative w-full h-full overflow-hidden bg-slate-900/90 ${className}`}>
+      <div className={`relative w-full h-full overflow-hidden bg-slate-950/90 ${className}`}>
         <img
           src={resolvedSrc}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover scale-115 blur-xl brightness-75 saturate-125 pointer-events-none select-none"
-          loading="lazy"
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md brightness-[0.65] saturate-110 pointer-events-none select-none transform-gpu"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
         />
         <img
@@ -103,7 +105,8 @@ export function ResilientImage({
           }}
           onError={() => setHasError(true)}
           className={`relative z-10 w-full h-full object-contain ${imgClassName}`}
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
+          fetchPriority={eager ? 'high' : undefined}
           decoding="async"
         />
       </div>
@@ -123,7 +126,8 @@ export function ResilientImage({
       }}
       onError={() => setHasError(true)}
       className={className}
-      loading="lazy"
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
       decoding="async"
     />
   );

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -13,18 +13,59 @@ import {
   ShoppingBag,
   X,
 } from 'lucide-react';
-import { AdminPanel } from './components/AdminPanel';
 import { AuthModal, PasscodeModal } from './components/AuthAndPasscodeModals';
-import { CartDrawer } from './components/CartDrawer';
-import { CheckoutView } from './components/CheckoutView';
-import { EmailApproveModal } from './components/EmailApproveModal';
-import { OrdersView, ProfileView } from './components/OrdersAndProfileViews';
 import { ProductCard } from './components/ProductCard';
-import { ProductDetailView } from './components/ProductDetailView';
 import { RealActivityTicker } from './components/RealActivityTicker';
-import { SupportModal } from './components/SupportModal';
 import { TopBarAndDrawer } from './components/TopBarAndDrawer';
-import { WalletAndReferralView } from './components/WalletAndReferralView';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const CheckoutView = lazy(() =>
+  import('./components/CheckoutView').then((m) => ({ default: m.CheckoutView }))
+);
+const EmailApproveModal = lazy(() =>
+  import('./components/EmailApproveModal').then((m) => ({
+    default: m.EmailApproveModal,
+  }))
+);
+const OrdersView = lazy(() =>
+  import('./components/OrdersAndProfileViews').then((m) => ({
+    default: m.OrdersView,
+  }))
+);
+const ProfileView = lazy(() =>
+  import('./components/OrdersAndProfileViews').then((m) => ({
+    default: m.ProfileView,
+  }))
+);
+const ProductDetailView = lazy(() =>
+  import('./components/ProductDetailView').then((m) => ({
+    default: m.ProductDetailView,
+  }))
+);
+const SupportModal = lazy(() =>
+  import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
+);
+const WalletAndReferralView = lazy(() =>
+  import('./components/WalletAndReferralView').then((m) => ({
+    default: m.WalletAndReferralView,
+  }))
+);
+
+function ViewFallback() {
+  return (
+    <section className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 animate-pulse space-y-3">
+        <div className="h-5 w-36 bg-slate-100 rounded-lg" />
+        <div className="h-32 bg-slate-100 rounded-xl" />
+      </div>
+    </section>
+  );
+}
 import {
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PRODUCTS,
@@ -277,9 +318,9 @@ export default function App() {
     ? firebaseUser
     : memberUser ?? firebaseUser;
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-  };
+  }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -291,13 +332,26 @@ export default function App() {
   useEffect(() => saveAdminUnlocked(adminUnlocked), [adminUnlocked]);
   useEffect(() => saveWishlistIds(wishlistIds), [wishlistIds]);
 
-  const handleToggleWishlist = (productId: string) => {
-    setWishlistIds((prev) => {
-      const exists = prev.includes(productId);
-      showToast(exists ? 'Removed from saved' : 'Saved to wishlist');
-      return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
-    });
-  };
+  const handleToggleWishlist = useCallback(
+    (productId: string) => {
+      setWishlistIds((prev) => {
+        const exists = prev.includes(productId);
+        showToast(exists ? 'Removed from saved' : 'Saved to wishlist');
+        return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+      });
+    },
+    [showToast]
+  );
+
+  const storeAvatarUrl = useMemo(
+    () =>
+      !storeSettings.avatarUrl ||
+      storeSettings.avatarUrl.includes('store_avatar_logo_1797327345079') ||
+      storeSettings.avatarUrl.includes('expert_store_logo_1797351843141')
+        ? '/src/assets/images/expert_store_logo_badge_1797475663509.jpg'
+        : storeSettings.avatarUrl,
+    [storeSettings.avatarUrl]
+  );
 
   const compactProductSnapshot = (p: Product | null): Product | null => {
     if (!p) return null;
@@ -327,9 +381,14 @@ export default function App() {
     searchQuery,
   ]);
 
-  // Flush exact page + scroll position when user switches to another app or backgrounds tab
+  // Flush exact page + scroll position after scroll settles (never janks active frames)
   useEffect(() => {
+    let scrollTimer: number | null = null;
     const flushState = () => {
+      if (scrollTimer !== null) {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
       saveNavState({
         currentView,
         selectedProductId,
@@ -342,11 +401,20 @@ export default function App() {
     };
 
     const handleScroll = () => {
-      const now = Date.now();
-      if (now - lastScrollSaveRef.current > 350) {
-        lastScrollSaveRef.current = now;
-        flushState();
-      }
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        lastScrollSaveRef.current = Date.now();
+        saveNavState({
+          currentView,
+          selectedProductId,
+          checkoutMode,
+          buyNowProduct: compactProductSnapshot(buyNowProduct),
+          activeCategory,
+          searchQuery,
+          scrollY: window.scrollY,
+        });
+      }, 600);
     };
 
     const handleVisibility = () => {
@@ -359,6 +427,7 @@ export default function App() {
     window.addEventListener('pagehide', flushState);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('pagehide', flushState);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -1131,47 +1200,85 @@ export default function App() {
       .filter((item): item is OrderItem => Boolean(item));
   }, [checkoutMode, buyNowProduct, cart, products]);
 
-  const handleCopyText = async (text: string, label: string) => {
-    const ok = await copyTextReliable(text);
-    if (ok) {
-      showToast(`${label} copied`);
-    } else {
-      showToast(`Copy: ${text}`);
-    }
-  };
-
-  const handleViewProduct = (product: Product) => {
-    if (isCloudSeeded && !isAdminAccount) {
-      void recordProductStat(product.id, 'click', false);
-    }
-    navigateTo('detail', { productId: product.id });
-  };
-
-  const handleDownloadFree = (product: Product) => {
-    if (isCloudSeeded && !isAdminAccount) {
-      void recordProductStat(product.id, 'buyClick', false);
-    }
-    triggerFileDownload(product.fileName, product.downloadUrl, product.title);
-    showToast(`Downloading ${product.fileName}`);
-  };
-
-  const handleAddToCart = (product: Product) => {
-    if (isCloudSeeded && !isAdminAccount) {
-      void recordProductStat(product.id, 'buyClick', false);
-    }
-    setCart((prev) => {
-      const existing = prev.find((item) => item.productId === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.productId === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
+  const handleCopyText = useCallback(
+    async (text: string, label: string) => {
+      const ok = await copyTextReliable(text);
+      if (ok) {
+        showToast(`${label} copied`);
+      } else {
+        showToast(`Copy: ${text}`);
       }
-      return [...prev, { productId: product.id, quantity: 1 }];
-    });
-    showToast(`${product.title} added to cart`);
-  };
+    },
+    [showToast]
+  );
+
+  const navigateToRef = useRef(navigateTo);
+  navigateToRef.current = navigateTo;
+
+  const handleViewProduct = useCallback(
+    (product: Product) => {
+      if (isCloudSeeded && !isAdminAccount) {
+        void recordProductStat(product.id, 'click', false);
+      }
+      navigateToRef.current('detail', { productId: product.id });
+    },
+    [isCloudSeeded, isAdminAccount]
+  );
+
+  const handleOpenTickerProduct = useCallback(
+    (productId: string) => {
+      if (isCloudSeeded && !isAdminAccount) {
+        void recordProductStat(productId, 'click', false);
+      }
+      navigateToRef.current('detail', { productId });
+    },
+    [isCloudSeeded, isAdminAccount]
+  );
+
+  const handleDownloadFree = useCallback(
+    (product: Product) => {
+      if (isCloudSeeded && !isAdminAccount) {
+        void recordProductStat(product.id, 'buyClick', false);
+      }
+      triggerFileDownload(product.fileName, product.downloadUrl, product.title);
+      showToast(`Downloading ${product.fileName}`);
+    },
+    [isCloudSeeded, isAdminAccount, showToast]
+  );
+
+  const handleAddToCart = useCallback(
+    (product: Product) => {
+      if (isCloudSeeded && !isAdminAccount) {
+        void recordProductStat(product.id, 'buyClick', false);
+      }
+      setCart((prev) => {
+        const existing = prev.find((item) => item.productId === product.id);
+        if (existing) {
+          return prev.map((item) =>
+            item.productId === product.id
+              ? { ...item, quantity: item.quantity + 1 }
+              : item
+          );
+        }
+        return [...prev, { productId: product.id, quantity: 1 }];
+      });
+      showToast(`${product.title} added to cart`);
+    },
+    [isCloudSeeded, isAdminAccount, showToast]
+  );
+
+  const shareRefCode = !isAdminAccount && user?.username ? user.username : null;
+  const handleShareProduct = useCallback(
+    (prod: Product) => {
+      const url = buildProductShareUrl({
+        productId: prod.id,
+        configuredSiteUrl: referralSettings.publicSiteUrl,
+        referralCode: shareRefCode,
+      });
+      void handleCopyText(url, 'Product link');
+    },
+    [referralSettings.publicSiteUrl, shareRefCode, handleCopyText]
+  );
 
   const handleUpdateCartQty = (productId: string, delta: number) => {
     setCart((prev) =>
@@ -1546,7 +1653,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F7FB] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       <TopBarAndDrawer
         storeSettings={storeSettings}
         cartCount={cartCount}
@@ -1586,60 +1693,48 @@ export default function App() {
             <RealActivityTicker
               products={products}
               activities={publicActivities}
-              onOpenProduct={(productId) => {
-                if (isCloudSeeded && !isAdminAccount) {
-                  void recordProductStat(productId, 'click', false);
-                }
-                navigateTo('detail', { productId });
-              }}
+              onOpenProduct={handleOpenTickerProduct}
             />
           )}
         <div
           key={currentView}
-          className="motion-safe:animate-[viewEnter_180ms_cubic-bezier(0.16,1,0.3,1)]"
+          className="motion-safe:animate-[viewEnter_150ms_cubic-bezier(0.16,1,0.3,1)]"
         >
         {/* CATALOG VIEW */}
         {currentView === 'catalog' && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-4 space-y-2.5 sm:space-y-3.5">
             {storeSettings.liveOfferEnabled &&
               storeSettings.liveOfferText.trim() && (
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B0720] via-[#1E114F] to-[#3B0F5C] border border-amber-300/45 text-white px-4 py-4 sm:px-5 sm:py-4.5 shadow-lg shadow-violet-950/25 flex items-center gap-3.5 sm:gap-4 ring-1 ring-inset ring-white/10">
+                <div className="live-offer-surface relative overflow-hidden rounded-xl border border-cyan-400/35 text-white px-3 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2.5 sm:gap-3">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent"
+                    className="live-offer-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-amber-400/20 blur-3xl"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent"
                   />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -left-10 -bottom-12 w-44 h-44 rounded-full bg-fuchsia-500/25 blur-3xl"
-                  />
-                  <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-amber-300/30 via-amber-400/15 to-violet-500/20 border border-amber-300/45 flex items-center justify-center shrink-0 shadow-sm shadow-amber-500/20">
-                    <Flame className="w-5 h-5 text-amber-300 drop-shadow-[0_0_8px_rgba(252,211,77,0.65)]" />
+                  <div className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-b from-cyan-400/30 to-teal-600/30 border border-cyan-300/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] flex items-center justify-center shrink-0">
+                    <Flame className="w-4 h-4 text-cyan-200" />
                   </div>
-                  <div className="relative min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-300">
-                        Live Offer
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="w-1 h-1 rounded-full bg-amber-200/70"
-                      />
-                      <span className="text-[11px] font-medium tracking-wide text-violet-200">
-                        PDF · HTML Hack · Videos · Tricks
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[13px] sm:text-[15px] font-semibold text-white leading-snug tracking-[0.005em] drop-shadow-xs">
+                  <div className="relative min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                    <span className="font-display text-[10px] sm:text-[11px] font-black uppercase tracking-[0.14em] text-cyan-300 shrink-0 leading-none">
+                      Live Offer
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="hidden sm:inline text-cyan-200/35 font-bold"
+                    >
+                      |
+                    </span>
+                    <p className="mt-0.5 sm:mt-0 text-xs sm:text-[13.5px] font-bold text-white leading-tight line-clamp-2 sm:truncate">
                       {storeSettings.liveOfferText ===
                         'Launch Offer: Flat 20% OFF on Pro HTML Analyzers + 2 Free Starter Releases available now' ||
                       storeSettings.liveOfferText ===
                         'New Release: Updated Wingo & Trend Tools Live Now — Check Catalog' ||
                       storeSettings.liveOfferText ===
                         'New Release: Updated Color Prediction PDF & Wingo Files Live Now — Check Catalog'
-                        ? 'Color Prediction ke har kism ke PDF, HTML Hack Files, Trick Videos aur bahut kuch — sab kuch aapko yahan milega!'
+                        ? 'Har kism ke PDF, HTML Hack Files & Trick Videos — sab yahan available hain!'
                         : storeSettings.liveOfferText}
                     </p>
                   </div>
@@ -1647,17 +1742,17 @@ export default function App() {
               )}
 
             {/* Filter & Search Toolbar */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3">
               <div
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5 px-0.5"
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-0.5"
                 role="tablist"
                 aria-label="Filter files by category"
               >
                 {CATEGORY_FILTERS.map((cat) => {
                   const isActive = activeCategory === cat;
                   const simpleStyle = isActive
-                    ? 'bg-slate-900 text-white border border-slate-900 shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900';
+                    ? 'btn-3d-dark text-white border border-slate-800'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-teal-50/70 hover:border-teal-300 hover:text-teal-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 
                   return (
                     <button
@@ -1666,7 +1761,7 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setActiveCategory(cat)}
-                      className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 active:scale-[0.98] transition-all ${simpleStyle}`}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 active:translate-y-[1px] active:scale-[0.98] transition-[background-color,border-color,color,transform] duration-150 ${simpleStyle}`}
                     >
                       {cat}
                     </button>
@@ -1723,21 +1818,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
-              <h1 className="font-display font-bold text-sm sm:text-base text-slate-900 leading-snug text-balance">
-                <span className="text-violet-700 font-extrabold">Live Offer</span>{' '}
-                <span className="text-slate-300 mx-1" aria-hidden="true">·</span>{' '}
-                <span>Colour Prediction Mod</span>{' '}
-                <span className="text-amber-700 font-bold">(20% OFF)</span>{' '}
-                <span className="text-slate-300 mx-1" aria-hidden="true">·</span>{' '}
-                <span>SureShot Hack</span>{' '}
-                <span className="text-amber-700 font-bold">(20% OFF)</span>
-              </h1>
-              <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
-                {filteredProducts.length}{' '}
-                {filteredProducts.length === 1 ? 'item' : 'items'}
-              </span>
-            </div>
+            <h1 className="sr-only">Expert Store — Digital Products Catalog</h1>
 
             {!storeHydrated ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
@@ -1783,36 +1864,19 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
-                {filteredProducts.map((product) => (
+                {filteredProducts.map((product, idx) => (
                   <ProductCard
                     key={product.id}
                     product={product}
-                    storeAvatarUrl={
-                      !storeSettings.avatarUrl ||
-                      storeSettings.avatarUrl.includes(
-                        'store_avatar_logo_1797327345079'
-                      ) ||
-                      storeSettings.avatarUrl.includes(
-                        'expert_store_logo_1797351843141'
-                      )
-                        ? '/src/assets/images/expert_store_logo_badge_1797475663509.jpg'
-                        : storeSettings.avatarUrl
-                    }
+                    priority={idx < 4}
+                    storeAvatarUrl={storeAvatarUrl}
                     pkrPerInrRate={paymentSettings.pkrPerInrRate}
                     isWishlisted={wishlistIds.includes(product.id)}
                     onToggleWishlist={handleToggleWishlist}
                     onViewProduct={handleViewProduct}
                     onDownloadFree={handleDownloadFree}
                     onAddToCart={handleAddToCart}
-                    onShareProduct={(prod) => {
-                      const shareRef = !isAdminAccount && user?.username ? user.username : null;
-                      const url = buildProductShareUrl({
-                        productId: prod.id,
-                        configuredSiteUrl: referralSettings.publicSiteUrl,
-                        referralCode: shareRef,
-                      });
-                      handleCopyText(url, 'Product link');
-                    }}
+                    onShareProduct={handleShareProduct}
                   />
                 ))}
               </div>
@@ -1831,22 +1895,22 @@ export default function App() {
           </section>
         )}
         {currentView === 'detail' && selectedProduct && (
-          <ProductDetailView
-            product={selectedProduct}
-            storeSettings={storeSettings}
-            pkrPerInrRate={paymentSettings.pkrPerInrRate}
-            publicSiteUrl={referralSettings.publicSiteUrl}
-            shareReferralCode={
-              !isAdminAccount && user?.username ? user.username : null
-            }
-            isWishlisted={wishlistIds.includes(selectedProduct.id)}
-            onToggleWishlist={handleToggleWishlist}
-            onBack={() => navigateTo('catalog')}
-            onBuyNow={handleBuyNow}
-            onAddToCart={handleAddToCart}
-            onDownloadFree={handleDownloadFree}
-            onCopyLink={handleCopyText}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <ProductDetailView
+              product={selectedProduct}
+              storeSettings={storeSettings}
+              pkrPerInrRate={paymentSettings.pkrPerInrRate}
+              publicSiteUrl={referralSettings.publicSiteUrl}
+              shareReferralCode={shareRefCode}
+              isWishlisted={wishlistIds.includes(selectedProduct.id)}
+              onToggleWishlist={handleToggleWishlist}
+              onBack={() => navigateTo('catalog')}
+              onBuyNow={handleBuyNow}
+              onAddToCart={handleAddToCart}
+              onDownloadFree={handleDownloadFree}
+              onCopyLink={handleCopyText}
+            />
+          </Suspense>
         )}
 
         {/* CHECKOUT VIEW */}
@@ -1859,94 +1923,102 @@ export default function App() {
           </section>
         ) : (
           currentView === 'checkout' && (
-            <CheckoutView
-              items={checkoutItems}
-              paymentSettings={paymentSettings}
-              user={user}
-              walletBalanceInr={walletSummary.balanceInr}
-              submitting={submittingOrder}
-              onBack={() =>
-                navigateTo(
-                  checkoutMode === 'buyNow' && selectedProduct
-                    ? 'detail'
-                    : 'catalog'
-                )
-              }
-              referral={activeReferral}
-              onOpenAuth={() => setAuthModalOpen(true)}
-              onCopyText={handleCopyText}
-              onSubmitOrder={handleSubmitOrder}
-            />
+            <Suspense fallback={<ViewFallback />}>
+              <CheckoutView
+                items={checkoutItems}
+                paymentSettings={paymentSettings}
+                user={user}
+                walletBalanceInr={walletSummary.balanceInr}
+                submitting={submittingOrder}
+                onBack={() =>
+                  navigateTo(
+                    checkoutMode === 'buyNow' && selectedProduct
+                      ? 'detail'
+                      : 'catalog'
+                  )
+                }
+                referral={activeReferral}
+                onOpenAuth={() => setAuthModalOpen(true)}
+                onCopyText={handleCopyText}
+                onSubmitOrder={handleSubmitOrder}
+              />
+            </Suspense>
           )
         )}
 
         {/* MY ORDERS VIEW */}
         {currentView === 'orders' && (
-          <OrdersView
-            orders={userOrders}
-            products={products}
-            storeSettings={storeSettings}
-            isGuest={!user}
-            onBackToCatalog={() => navigateTo('catalog')}
-            onDownloadItem={(item) => {
-              triggerFileDownload(item.fileName, item.downloadUrl, item.title);
-              showToast(`Opening ${item.title}`);
-            }}
-            onOrderFound={(found) => {
-              setTrackedOrders((prev) => [
-                found,
-                ...prev.filter((o) => o.id !== found.id),
-              ]);
-              if (!user) {
-                setGuestOrders(addGuestOrderLocally(found));
-              }
-              showToast(`Order ${found.id} loaded!`);
-            }}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <OrdersView
+              orders={userOrders}
+              products={products}
+              storeSettings={storeSettings}
+              isGuest={!user}
+              onBackToCatalog={() => navigateTo('catalog')}
+              onDownloadItem={(item) => {
+                triggerFileDownload(item.fileName, item.downloadUrl, item.title);
+                showToast(`Opening ${item.title}`);
+              }}
+              onOrderFound={(found) => {
+                setTrackedOrders((prev) => [
+                  found,
+                  ...prev.filter((o) => o.id !== found.id),
+                ]);
+                if (!user) {
+                  setGuestOrders(addGuestOrderLocally(found));
+                }
+                showToast(`Order ${found.id} loaded!`);
+              }}
+            />
+          </Suspense>
         )}
 
         {/* WALLET & REFER & EARN VIEW */}
         {currentView === 'wallet' && (
-          <WalletAndReferralView
-            user={user}
-            walletSummary={walletSummary}
-            transactions={userWalletTxs}
-            myReferrals={myReferrals}
-            referralSettings={referralSettings}
-            paymentSettings={paymentSettings}
-            onBackToCatalog={() => navigateTo('catalog')}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onCopyText={handleCopyText}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <WalletAndReferralView
+              user={user}
+              walletSummary={walletSummary}
+              transactions={userWalletTxs}
+              myReferrals={myReferrals}
+              referralSettings={referralSettings}
+              paymentSettings={paymentSettings}
+              onBackToCatalog={() => navigateTo('catalog')}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onCopyText={handleCopyText}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         {/* PROFILE VIEW */}
         {currentView === 'profile' && (
-          <ProfileView
-            user={user}
-            orders={userOrders}
-            walletBalanceInr={walletSummary.balanceInr}
-            commissionPercent={referralSettings.commissionPercent}
-            pkrPerInrRate={paymentSettings.pkrPerInrRate}
-            onBackToCatalog={() => navigateTo('catalog')}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onUpdateProfile={async (name, contact) => {
-              if (!user) return;
-              await updateUserProfileInFirestore(user.id, name, contact);
-              const updatedUser = { ...user, name, contact };
-              if (memberUser && memberUser.id === user.id) {
-                setMemberUser(updatedUser);
-                saveMemberSession(updatedUser);
-              } else {
-                setFirebaseUser(updatedUser);
-              }
-              showToast('Profile updated');
-            }}
-            onSignOut={handleSignOut}
-            onGoToOrders={() => navigateTo('orders')}
-            onGoToWallet={() => navigateTo('wallet')}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <ProfileView
+              user={user}
+              orders={userOrders}
+              walletBalanceInr={walletSummary.balanceInr}
+              commissionPercent={referralSettings.commissionPercent}
+              pkrPerInrRate={paymentSettings.pkrPerInrRate}
+              onBackToCatalog={() => navigateTo('catalog')}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onUpdateProfile={async (name, contact) => {
+                if (!user) return;
+                await updateUserProfileInFirestore(user.id, name, contact);
+                const updatedUser = { ...user, name, contact };
+                if (memberUser && memberUser.id === user.id) {
+                  setMemberUser(updatedUser);
+                  saveMemberSession(updatedUser);
+                } else {
+                  setFirebaseUser(updatedUser);
+                }
+                showToast('Profile updated');
+              }}
+              onSignOut={handleSignOut}
+              onGoToOrders={() => navigateTo('orders')}
+              onGoToWallet={() => navigateTo('wallet')}
+            />
+          </Suspense>
         )}
 
         {/* ADMIN PANEL VIEW */}
@@ -1959,36 +2031,38 @@ export default function App() {
           </section>
         )}
         {currentView === 'admin' && adminUnlocked && isAdminAccount && (
-          <AdminPanel
-            storeSettings={storeSettings}
-            paymentSettings={paymentSettings}
-            products={products}
-            orders={orders}
-            members={members}
-            adminDeliverables={adminDeliverables}
-            productStats={productStats}
-            supportTickets={adminSupportTickets}
-            referralSettings={referralSettings}
-            walletTransactions={adminWalletTxs}
-            isCloudSeeded={isCloudSeeded}
-            onBackToCatalog={() => navigateTo('catalog')}
-            onLockAdmin={() => {
-              setAdminUnlocked(false);
-              navigateTo('catalog');
-              showToast('Admin Mode locked');
-            }}
-            onSaveStoreSettings={handleSaveStoreSettings}
-            onSavePaymentSettings={handleSavePaymentSettings}
-            onSaveReferralSettings={handleSaveReferralSettings}
-            onSaveProduct={handleSaveProduct}
-            onDeleteProduct={handleDeleteProduct}
-            onClearAllProducts={handleClearAllProducts}
-            onUpdateOrderStatus={handleUpdateOrderStatus}
-            onDeleteOrder={handleDeleteOrder}
-            onSeedDefaultCatalog={handleSeedDefaultCatalog}
-            onImportBackup={handleImportBackup}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <AdminPanel
+              storeSettings={storeSettings}
+              paymentSettings={paymentSettings}
+              products={products}
+              orders={orders}
+              members={members}
+              adminDeliverables={adminDeliverables}
+              productStats={productStats}
+              supportTickets={adminSupportTickets}
+              referralSettings={referralSettings}
+              walletTransactions={adminWalletTxs}
+              isCloudSeeded={isCloudSeeded}
+              onBackToCatalog={() => navigateTo('catalog')}
+              onLockAdmin={() => {
+                setAdminUnlocked(false);
+                navigateTo('catalog');
+                showToast('Admin Mode locked');
+              }}
+              onSaveStoreSettings={handleSaveStoreSettings}
+              onSavePaymentSettings={handleSavePaymentSettings}
+              onSaveReferralSettings={handleSaveReferralSettings}
+              onSaveProduct={handleSaveProduct}
+              onDeleteProduct={handleDeleteProduct}
+              onClearAllProducts={handleClearAllProducts}
+              onUpdateOrderStatus={handleUpdateOrderStatus}
+              onDeleteOrder={handleDeleteOrder}
+              onSeedDefaultCatalog={handleSeedDefaultCatalog}
+              onImportBackup={handleImportBackup}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
         </div>
       </main>
@@ -2044,16 +2118,20 @@ export default function App() {
         </div>
       </footer>
 
-      <CartDrawer
-        open={cartOpen}
-        cart={cart}
-        products={products}
-        pkrPerInrRate={paymentSettings.pkrPerInrRate}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={handleUpdateCartQty}
-        onRemoveItem={handleRemoveCartItem}
-        onCheckout={handleCartCheckout}
-      />
+      {cartOpen && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            open={cartOpen}
+            cart={cart}
+            products={products}
+            pkrPerInrRate={paymentSettings.pkrPerInrRate}
+            onClose={() => setCartOpen(false)}
+            onUpdateQty={handleUpdateCartQty}
+            onRemoveItem={handleRemoveCartItem}
+            onCheckout={handleCartCheckout}
+          />
+        </Suspense>
+      )}
 
       <AuthModal
         open={authModalOpen}
@@ -2093,46 +2171,52 @@ export default function App() {
         }}
       />
 
-      <EmailApproveModal
-        orderId={emailApproveParams?.orderId || null}
-        token={emailApproveParams?.token || null}
-        orders={orders}
-        members={members}
-        isAdminAccount={isAdminAccount}
-        onApprove={async (target) => {
-          await handleUpdateOrderStatus(target, 'Verified / Approved');
-        }}
-        onOpenAdmin={() => {
-          setEmailApproveParams(null);
-          const cleanUrl = `${window.location.pathname}${window.location.hash}`;
-          window.history.replaceState(null, '', cleanUrl || '/');
-          setAdminUnlocked(true);
-          navigateTo('admin');
-        }}
-        onClose={() => {
-          setEmailApproveParams(null);
-          const cleanUrl = `${window.location.pathname}${window.location.hash}`;
-          window.history.replaceState(null, '', cleanUrl || '/');
-        }}
-      />
+      {emailApproveParams && (
+        <Suspense fallback={null}>
+          <EmailApproveModal
+            orderId={emailApproveParams.orderId}
+            token={emailApproveParams.token}
+            orders={orders}
+            members={members}
+            isAdminAccount={isAdminAccount}
+            onApprove={async (target) => {
+              await handleUpdateOrderStatus(target, 'Verified / Approved');
+            }}
+            onOpenAdmin={() => {
+              setEmailApproveParams(null);
+              const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+              window.history.replaceState(null, '', cleanUrl || '/');
+              setAdminUnlocked(true);
+              navigateTo('admin');
+            }}
+            onClose={() => {
+              setEmailApproveParams(null);
+              const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+              window.history.replaceState(null, '', cleanUrl || '/');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <SupportModal
-        open={supportModalOpen}
-        storeSettings={storeSettings}
-        user={user}
-        orders={userOrders}
-        tickets={mySupportTickets}
-        initialOrderId={supportInitialOrderId}
-        onClose={() => {
-          setSupportModalOpen(false);
-          setSupportInitialOrderId(null);
-        }}
-        onCreateTicket={async (payload) => {
-          const senderUid = user?.id || getOrCreateGuestId();
-          const created = await createSupportTicket({
-            userId: senderUid,
-            customerName: payload.customerName,
-            customerContact: payload.customerContact,
+      {supportModalOpen && (
+        <Suspense fallback={null}>
+          <SupportModal
+            open={supportModalOpen}
+            storeSettings={storeSettings}
+            user={user}
+            orders={userOrders}
+            tickets={mySupportTickets}
+            initialOrderId={supportInitialOrderId}
+            onClose={() => {
+              setSupportModalOpen(false);
+              setSupportInitialOrderId(null);
+            }}
+            onCreateTicket={async (payload) => {
+              const senderUid = user?.id || getOrCreateGuestId();
+              const created = await createSupportTicket({
+                userId: senderUid,
+                customerName: payload.customerName,
+                customerContact: payload.customerContact,
             customerEmail: user?.email,
             customerUsername: user?.username,
             orderId: payload.orderId,
@@ -2144,6 +2228,8 @@ export default function App() {
         }}
         onNotify={showToast}
       />
+        </Suspense>
+      )}
 
       {currentView !== 'admin' && !supportModalOpen && !cartOpen && !authModalOpen && (
         <button
@@ -2153,12 +2239,12 @@ export default function App() {
             setSupportModalOpen(true);
           }}
           aria-label="Open Customer Support"
-          className="fixed bottom-4 right-4 z-40 min-h-[48px] px-4 rounded-full bg-gradient-to-r from-[#1D1347] to-violet-700 hover:from-violet-800 hover:to-indigo-700 text-white shadow-lg shadow-violet-950/25 border border-white/15 flex items-center gap-2 text-xs sm:text-sm font-semibold active:scale-95 transition-all"
+          className="btn-3d-dark fixed bottom-4 right-4 z-40 min-h-[48px] px-4 rounded-full text-white border border-cyan-400/35 flex items-center gap-2 text-xs sm:text-sm font-semibold active:translate-y-[1px] active:scale-95 transition-transform duration-150"
         >
           <span className="relative flex items-center justify-center">
-            <Headphones className="w-4 h-4 text-amber-300" />
+            <Headphones className="w-4 h-4 text-cyan-300" />
             {mySupportTickets.some((t) => t.unreadByCustomer) && (
-              <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-violet-900" />
+              <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
             )}
           </span>
           <span>Support</span>

@@ -12,6 +12,7 @@ interface ProductCardProps {
   product: Product;
   storeAvatarUrl?: string;
   pkrPerInrRate?: number;
+  priority?: boolean;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
   onViewProduct: (product: Product) => void;
@@ -24,6 +25,7 @@ export const ProductCard = memo(function ProductCard({
   product,
   storeAvatarUrl,
   pkrPerInrRate,
+  priority = false,
   isWishlisted = false,
   onToggleWishlist,
   onViewProduct,
@@ -70,8 +72,9 @@ export const ProductCard = memo(function ProductCard({
       return;
     }
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       setSlideIdx((prev) => (prev + 1) % slides.length);
-    }, 3200);
+    }, 3400);
     return () => window.clearInterval(timer);
   }, [slides.length, paused]);
 
@@ -109,7 +112,7 @@ export const ProductCard = memo(function ProductCard({
     <article
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden"
+      className="card-perf bg-white rounded-2xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_6px_16px_-8px_rgba(15,23,42,0.12)] hover:shadow-[0_12px_26px_-10px_rgba(13,148,136,0.22),0_4px_10px_-4px_rgba(15,23,42,0.1)] hover:border-teal-300/70 hover:-translate-y-0.5 transition-[box-shadow,border-color,transform] duration-200 flex flex-col overflow-hidden"
     >
       {/* Top unboxed compact metadata row */}
       <div className="px-2.5 sm:px-3.5 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 flex items-center gap-1.5 text-[10px] sm:text-xs font-mono text-slate-500 tabular-nums min-w-0">
@@ -163,7 +166,7 @@ export const ProductCard = memo(function ProductCard({
               className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                 copiedLink
                   ? 'bg-emerald-50 text-emerald-700'
-                  : 'text-slate-400 hover:bg-violet-50 hover:text-violet-700'
+                  : 'text-slate-400 hover:bg-teal-50 hover:text-teal-700'
               }`}
             >
               {copiedLink ? (
@@ -212,14 +215,15 @@ export const ProductCard = memo(function ProductCard({
           return (
             <div
               key={`${product.id}-slide-${idx}`}
-              className={`absolute inset-0 transition-all duration-500 ease-out will-change-transform ${slideMotion}`}
+              className={`absolute inset-0 transition-[opacity,transform] duration-400 ease-out ${slideMotion}`}
             >
               <ResilientImage
                 src={src}
                 alt={`${product.title} preview ${idx + 1}`}
                 format={product.format}
                 fallbackTitle={product.title}
-                fillBackdrop
+                fillBackdrop={isCurrent}
+                eager={priority && idx === 0}
                 imgClassName="group-hover:scale-[1.02] transition-transform duration-200"
               />
             </div>
@@ -231,7 +235,7 @@ export const ProductCard = memo(function ProductCard({
             className={`absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs ${
               product.isFree
                 ? 'bg-emerald-600 text-white'
-                : 'bg-orange-600 text-white'
+                : 'bg-amber-500 text-white'
             }`}
           >
             {showBadge}
@@ -276,7 +280,7 @@ export const ProductCard = memo(function ProductCard({
         </p>
 
         {!product.isFree && product.offerTag && (
-          <p className="mt-1 text-[11px] font-semibold text-orange-600 line-clamp-1">
+          <p className="mt-1 text-[11px] font-semibold text-amber-600 line-clamp-1">
             {product.offerTag}
           </p>
         )}
@@ -288,7 +292,7 @@ export const ProductCard = memo(function ProductCard({
               ageInfo.isToday
                 ? 'text-emerald-700'
                 : ageInfo.isFresh
-                ? 'text-violet-700'
+                ? 'text-teal-700'
                 : 'text-slate-500'
             }`}
           >
@@ -334,7 +338,7 @@ export const ProductCard = memo(function ProductCard({
             <button
               type="button"
               onClick={() => onDownloadFree(product)}
-              className="w-full min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-600"
+              className="btn-3d-emerald w-full min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-600"
             >
               <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Download Free</span>
@@ -344,7 +348,7 @@ export const ProductCard = memo(function ProductCard({
               <button
                 type="button"
                 onClick={() => onViewProduct(product)}
-                className="flex-1 min-h-[40px] sm:min-h-[44px] px-2 sm:px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-violet-600"
+                className="btn-3d-teal flex-1 min-h-[40px] sm:min-h-[44px] px-2 sm:px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>View</span>
@@ -353,7 +357,7 @@ export const ProductCard = memo(function ProductCard({
                 type="button"
                 onClick={() => onAddToCart(product)}
                 aria-label={`Add ${product.title} to cart`}
-                className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-violet-50 hover:border-violet-200 text-violet-700 flex items-center justify-center active:scale-95 transition-all shrink-0 focus-visible:outline-2 focus-visible:outline-violet-600"
+                className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-900 hover:border-slate-900 hover:text-cyan-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.05)] flex items-center justify-center active:translate-y-[1px] active:scale-95 transition-[background-color,border-color,color,transform] duration-150 shrink-0 focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 <ShoppingCart className="w-4 h-4" />
               </button>
