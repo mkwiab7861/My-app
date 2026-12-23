@@ -6,6 +6,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   liveOfferEnabled: true,
   liveOfferText:
     'Color Prediction ke har kism ke PDF, HTML Hack Files, Trick Videos aur bahut kuch — sab kuch aapko yahan milega!',
+  activityTickerEnabled: true,
   supportPhone: '',
   supportTelegram: '@AsifWingoExpert',
   supportTelegramSupport: '@WinGoProAdmin',

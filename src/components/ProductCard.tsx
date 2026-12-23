@@ -1,5 +1,5 @@
 import { memo, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Download, Eye, ShoppingCart } from 'lucide-react';
+import { Check, Clock, Download, Eye, Heart, Share2, ShoppingCart } from 'lucide-react';
 import {
   convertPkrToInr,
   formatProductTypeLabel,
@@ -12,20 +12,27 @@ interface ProductCardProps {
   product: Product;
   storeAvatarUrl?: string;
   pkrPerInrRate?: number;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onViewProduct: (product: Product) => void;
   onDownloadFree: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  onShareProduct?: (product: Product) => void;
 }
 
 export const ProductCard = memo(function ProductCard({
   product,
   storeAvatarUrl,
   pkrPerInrRate,
+  isWishlisted = false,
+  onToggleWishlist,
   onViewProduct,
   onDownloadFree,
   onAddToCart,
+  onShareProduct,
 }: ProductCardProps) {
   const showBadge = product.isFree ? 'FREE' : product.discountBadge;
+  const [copiedLink, setCopiedLink] = useState(false);
   const ageInfo = useMemo(
     () => getProductAgeInfo(product.createdAt),
     [product.createdAt]
@@ -123,6 +130,50 @@ export const ProductCard = memo(function ProductCard({
         <span className="shrink-0">{formatProductTypeLabel(product.format)}</span>
         <span aria-hidden="true">·</span>
         <span className="truncate">{product.fileSize}</span>
+        <div className="ml-auto flex items-center gap-0.5 -mr-1 shrink-0">
+          {onToggleWishlist && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleWishlist(product.id);
+              }}
+              aria-label={isWishlisted ? `Remove ${product.title} from saved` : `Save ${product.title}`}
+              title={isWishlisted ? 'Saved' : 'Save'}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                isWishlisted
+                  ? 'bg-rose-50 text-rose-600'
+                  : 'text-slate-400 hover:bg-rose-50 hover:text-rose-500'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isWishlisted ? 'fill-current' : ''}`} />
+            </button>
+          )}
+          {onShareProduct && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onShareProduct(product);
+                setCopiedLink(true);
+                window.setTimeout(() => setCopiedLink(false), 1600);
+              }}
+              aria-label={`Copy share link for ${product.title}`}
+              title="Copy product link"
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                copiedLink
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'text-slate-400 hover:bg-violet-50 hover:text-violet-700'
+              }`}
+            >
+              {copiedLink ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Sliding Preview Image */}

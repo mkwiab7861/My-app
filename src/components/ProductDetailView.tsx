@@ -2,18 +2,24 @@ import { TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgePercent,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   CreditCard,
   Download,
   FileText,
   Headphones,
+  Heart,
   Info,
+  Link2,
   Send,
+  Share2,
   ShoppingCart,
 } from 'lucide-react';
+import { buildProductShareUrl } from '../services/walletStore';
 import {
   convertPkrToInr,
   formatProductTypeLabel,
@@ -27,21 +33,46 @@ interface ProductDetailViewProps {
   product: Product;
   storeSettings: StoreSettings;
   pkrPerInrRate?: number;
+  publicSiteUrl?: string;
+  shareReferralCode?: string | null;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onBack: () => void;
   onBuyNow: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onDownloadFree: (product: Product) => void;
+  onCopyLink?: (url: string, label: string) => void;
 }
 
 export function ProductDetailView({
   product,
   storeSettings,
   pkrPerInrRate,
+  publicSiteUrl,
+  shareReferralCode,
+  isWishlisted = false,
+  onToggleWishlist,
   onBack,
   onBuyNow,
   onAddToCart,
   onDownloadFree,
+  onCopyLink,
 }: ProductDetailViewProps) {
+  const [linkCopied, setLinkCopied] = useState(false);
+  const productShareUrl = useMemo(
+    () =>
+      buildProductShareUrl({
+        productId: product.id,
+        configuredSiteUrl: publicSiteUrl,
+        referralCode: shareReferralCode,
+      }),
+    [product.id, publicSiteUrl, shareReferralCode]
+  );
+  const shareText = `${product.title} — ${
+    product.isFree
+      ? 'FREE Download'
+      : `₹${convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')} INR`
+  } on Expert Store:\n${productShareUrl}`;
   const slides = useMemo(() => {
     const raw = [
       product.previewImage,
@@ -118,18 +149,35 @@ export function ProductDetailView({
           <span>Back to Catalog</span>
         </button>
 
-        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 font-mono truncate">
-          <span className="font-semibold text-slate-700">
-            {formatProductTypeLabel(product.format)}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{product.fileSize}</span>
-          <span className="hidden sm:inline" aria-hidden="true">
-            ·
-          </span>
-          <span className="hidden sm:inline text-emerald-700 font-medium">
-            {product.deliveryNote}
-          </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 font-mono truncate">
+            <span className="font-semibold text-slate-700">
+              {formatProductTypeLabel(product.format)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{product.fileSize}</span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              ·
+            </span>
+            <span className="hidden sm:inline text-emerald-700 font-medium">
+              {product.deliveryNote}
+            </span>
+          </div>
+          {onToggleWishlist && (
+            <button
+              type="button"
+              onClick={() => onToggleWishlist(product.id)}
+              aria-label={isWishlisted ? 'Remove from saved' : 'Save product'}
+              className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                isWishlisted
+                  ? 'bg-rose-50 border-rose-200 text-rose-600'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isWishlisted ? 'fill-current' : ''}`} />
+              <span>{isWishlisted ? 'Saved' : 'Save'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -465,6 +513,86 @@ export function ProductDetailView({
               <p className="mt-0.5 text-xs font-display font-bold text-emerald-700 truncate">
                 {product.deliveryNote}
               </p>
+            </div>
+          </div>
+
+          {/* Share Product Link Card (Netlify Ready) */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
+                  <Link2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display font-semibold text-sm text-slate-900">
+                    Share Product Link
+                  </h2>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Direct Netlify link for this product
+                  </p>
+                </div>
+              </div>
+              {shareReferralCode && (
+                <span className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md shrink-0">
+                  @{shareReferralCode}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                readOnly
+                value={productShareUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Direct product share link"
+                className="flex-1 min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-[11px] sm:text-xs font-mono text-slate-700"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (onCopyLink) {
+                    onCopyLink(productShareUrl, 'Product link');
+                  } else if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(productShareUrl);
+                  }
+                  setLinkCopied(true);
+                  window.setTimeout(() => setLinkCopied(false), 1800);
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                {linkCopied ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>WhatsApp</span>
+              </a>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(
+                  productShareUrl
+                )}&text=${encodeURIComponent(
+                  `${product.title} — Expert Store`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Send className="w-3.5 h-3.5 shrink-0" />
+                <span>Telegram</span>
+              </a>
             </div>
           </div>
 

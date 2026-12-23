@@ -21,6 +21,7 @@ import { EmailApproveModal } from './components/EmailApproveModal';
 import { OrdersView, ProfileView } from './components/OrdersAndProfileViews';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
+import { RealActivityTicker } from './components/RealActivityTicker';
 import { SupportModal } from './components/SupportModal';
 import { TopBarAndDrawer } from './components/TopBarAndDrawer';
 import { WalletAndReferralView } from './components/WalletAndReferralView';
@@ -53,6 +54,7 @@ import {
   subscribeMembers,
   subscribeOrders,
   subscribeProductStats,
+  subscribePublicActivity,
   subscribePublicStore,
   syncOrCreateUserProfile,
   updateOrderStatusInFirestore,
@@ -71,6 +73,7 @@ import {
   PaymentSettings,
   Product,
   ProductStats,
+  PublicActivity,
   ReferralCodeEntry,
   ReferralRecord,
   ReferralSettings,
@@ -82,10 +85,13 @@ import {
   WalletTransaction,
 } from './types/store';
 import {
+  buildProductShareUrl,
   creditOrderReferralCommission,
+  debitWalletForApprovedOrder,
   DEFAULT_REFERRAL_SETTINGS,
   loadReferralCodeLocal,
   lookupReferralCode,
+  resolvePublicSiteBaseUrl,
   saveReferralCodeLocal,
   saveReferralSettingsToFirestore,
   subscribeAdminWalletTransactions,
@@ -104,15 +110,18 @@ import {
 import {
   buildNavHash,
   clearCheckoutDraft,
+  copyTextReliable,
   loadAdminUnlocked,
   loadCart,
   loadNavState,
+  loadWishlistIds,
   markProductVisitedOnce,
   normalizeDownloadUrl,
   parseHashNavState,
   saveAdminUnlocked,
   saveCart,
   saveNavState,
+  saveWishlistIds,
   triggerFileDownload,
 } from './utils/storage';
 import { sendOrderEmailAlert } from './utils/orderAlerts';
@@ -176,6 +185,7 @@ export default function App() {
   const [userWalletTxs, setUserWalletTxs] = useState<WalletTransaction[]>([]);
   const [myReferrals, setMyReferrals] = useState<ReferralRecord[]>([]);
   const [adminWalletTxs, setAdminWalletTxs] = useState<WalletTransaction[]>([]);
+  const [publicActivities, setPublicActivities] = useState<PublicActivity[]>([]);
 
   const storeHydrated =
     cloudProducts !== null &&
@@ -223,6 +233,13 @@ export default function App() {
     () => initialNav.activeCategory
   );
   const [searchQuery, setSearchQuery] = useState(() => initialNav.searchQuery);
+  const [sortOption, setSortOption] = useState<
+    'newest' | 'priceLow' | 'priceHigh' | 'freeOnly' | 'saved'
+  >('newest');
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
+    loadWishlistIds()
+  );
+  const [trackedOrders, setTrackedOrders] = useState<Order[]>([]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -272,6 +289,15 @@ export default function App() {
 
   useEffect(() => saveCart(cart), [cart]);
   useEffect(() => saveAdminUnlocked(adminUnlocked), [adminUnlocked]);
+  useEffect(() => saveWishlistIds(wishlistIds), [wishlistIds]);
+
+  const handleToggleWishlist = (productId: string) => {
+    setWishlistIds((prev) => {
+      const exists = prev.includes(productId);
+      showToast(exists ? 'Removed from saved' : 'Saved to wishlist');
+      return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
+    });
+  };
 
   const compactProductSnapshot = (p: Product | null): Product | null => {
     if (!p) return null;
@@ -346,21 +372,36 @@ export default function App() {
     searchQuery,
   ]);
 
-  // Sync URL hash and handle phone/browser Back button cleanly
+  // Sync URL cleanly (?p= for products so Netlify links are directly shareable, hash for other views)
   useEffect(() => {
-    const targetHash = buildNavHash(currentView, selectedProductId);
-    const currentHash = window.location.hash || '';
-    if (currentHash !== targetHash) {
-      const nextUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
-      try {
+    try {
+      const search = new URLSearchParams(window.location.search || '');
+      const cleanPath = window.location.pathname.startsWith('/product/')
+        ? '/'
+        : window.location.pathname;
+      const targetHash =
+        currentView === 'detail' ? '' : buildNavHash(currentView, selectedProductId);
+
+      if (currentView === 'detail' && selectedProductId) {
+        search.set('p', selectedProductId);
+        search.delete('product');
+      } else {
+        search.delete('p');
+        search.delete('product');
+      }
+
+      const qs = search.toString();
+      const nextUrl = `${cleanPath}${qs ? `?${qs}` : ''}${targetHash}`;
+      const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (currentFull !== nextUrl) {
         window.history.replaceState(
           { view: currentView, productId: selectedProductId },
           '',
           nextUrl
         );
-      } catch {
-        // ignore history error
       }
+    } catch {
+      // ignore history error
     }
   }, [currentView, selectedProductId]);
 
@@ -398,16 +439,20 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Restore scroll position once store data finishes loading after app switch / reload
+  // Restore scroll position once store data finishes loading (never scroll down on direct product share links)
   useEffect(() => {
     if (!storeHydrated || scrollRestoredRef.current) return;
     scrollRestoredRef.current = true;
+    if (initialNav.fromDirectLink) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
     if (initialNav.scrollY > 0) {
       requestAnimationFrame(() => {
         window.scrollTo({ top: initialNav.scrollY, behavior: 'auto' });
       });
     }
-  }, [storeHydrated, initialNav.scrollY]);
+  }, [storeHydrated, initialNav.scrollY, initialNav.fromDirectLink]);
 
   // Redirect away from admin until verified owner unlocks it; prompt owner sign-in/passcode modal
   useEffect(() => {
@@ -431,9 +476,22 @@ export default function App() {
       setSelectedProductId(opts.productId);
     }
     setCurrentView(view);
-    const nextHash = buildNavHash(view, nextProductId);
-    const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
     try {
+      const search = new URLSearchParams(window.location.search || '');
+      const cleanPath = window.location.pathname.startsWith('/product/')
+        ? '/'
+        : window.location.pathname;
+      const nextHash =
+        view === 'detail' ? '' : buildNavHash(view, nextProductId);
+      if (view === 'detail' && nextProductId) {
+        search.set('p', nextProductId);
+        search.delete('product');
+      } else {
+        search.delete('p');
+        search.delete('product');
+      }
+      const qs = search.toString();
+      const nextUrl = `${cleanPath}${qs ? `?${qs}` : ''}${nextHash}`;
       window.history.pushState(
         { view, productId: nextProductId },
         '',
@@ -553,9 +611,14 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 2b. Public referral settings + ?ref= link capture
+  // 2b. Public referral settings + public real activity feed + ?ref= link capture
   useEffect(() => {
     const unsub = subscribeReferralSettings(setReferralSettings);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribePublicActivity(setPublicActivities);
     return unsub;
   }, []);
 
@@ -787,14 +850,156 @@ export default function App() {
     });
   }, [isAdminAccount, orders, adminDeliverables, products]);
 
-  const selectedProduct = useMemo(
-    () =>
-      products.find((p) => p.id === selectedProductId) ||
-      (buyNowProduct && buyNowProduct.id === selectedProductId
+  const selectedProduct = useMemo(() => {
+    const cleanId = (selectedProductId || '').trim();
+    if (!cleanId) return null;
+    return (
+      products.find((p) => p.id.trim() === cleanId) ||
+      (buyNowProduct && buyNowProduct.id.trim() === cleanId
         ? buyNowProduct
-        : null),
-    [products, selectedProductId, buyNowProduct]
-  );
+        : null)
+    );
+  }, [products, selectedProductId, buyNowProduct]);
+
+  // Keep page title, OpenGraph, Twitter Card, and canonical URL synced with the active product
+  useEffect(() => {
+    const setMetaTag = (
+      selector: string,
+      attrName: 'name' | 'property',
+      attrValue: string,
+      content: string
+    ) => {
+      let el = document.head.querySelector(selector) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attrName, attrValue);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    const base = resolvePublicSiteBaseUrl(referralSettings.publicSiteUrl).replace(
+      /\/+$/,
+      ''
+    );
+    const defaultImage = `${base}/og-image.jpg`;
+    const brandName =
+      !storeSettings.storeName || /asif\s*wingo/i.test(storeSettings.storeName)
+        ? 'Expert Store'
+        : storeSettings.storeName.trim();
+
+    if (currentView === 'detail' && selectedProduct) {
+      const priceLabel = selectedProduct.isFree
+        ? 'FREE'
+        : `₹${convertPkrToInr(
+            selectedProduct.pricePkr,
+            paymentSettings.pkrPerInrRate
+          ).toLocaleString('en-IN')} INR`;
+      const pageTitle = `${selectedProduct.title} (${priceLabel}) – ${brandName}`;
+      const pageDesc = (
+        selectedProduct.subtitle ||
+        selectedProduct.description ||
+        `Get ${selectedProduct.title} on ${brandName}.`
+      ).slice(0, 160);
+      const pageUrl = buildProductShareUrl({
+        productId: selectedProduct.id,
+        configuredSiteUrl: referralSettings.publicSiteUrl,
+      });
+      const rawImg = (selectedProduct.previewImage || '').trim();
+      const pageImage = /^https?:\/\//i.test(rawImg)
+        ? rawImg
+        : rawImg.startsWith('/') && !rawImg.startsWith('//')
+        ? `${base}${rawImg}`
+        : defaultImage;
+
+      document.title = pageTitle;
+      setMetaTag('meta[name="description"]', 'name', 'description', pageDesc);
+      setMetaTag('meta[property="og:type"]', 'property', 'og:type', 'product');
+      setMetaTag('meta[property="og:title"]', 'property', 'og:title', pageTitle);
+      setMetaTag(
+        'meta[property="og:description"]',
+        'property',
+        'og:description',
+        pageDesc
+      );
+      setMetaTag('meta[property="og:url"]', 'property', 'og:url', pageUrl);
+      setMetaTag('meta[property="og:image"]', 'property', 'og:image', pageImage);
+      setMetaTag(
+        'meta[property="og:image:secure_url"]',
+        'property',
+        'og:image:secure_url',
+        pageImage
+      );
+      setMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', pageTitle);
+      setMetaTag(
+        'meta[name="twitter:description"]',
+        'name',
+        'twitter:description',
+        pageDesc
+      );
+      setMetaTag(
+        'meta[name="twitter:image"]',
+        'name',
+        'twitter:image',
+        pageImage
+      );
+      const canonical = document.head.querySelector(
+        'link[rel="canonical"]'
+      ) as HTMLLinkElement | null;
+      if (canonical) canonical.href = pageUrl;
+    } else {
+      const pageTitle = `${brandName} – HTML Tools, APKs & Color Prediction PDFs`;
+      const pageDesc =
+        'Explore Expert Store for verified Wingo HTML analyzers, Android APKs, strategy videos, and Color Prediction Analysis PDFs with instant access.';
+      const pageUrl = `${base}/`;
+      document.title = pageTitle;
+      setMetaTag('meta[name="description"]', 'name', 'description', pageDesc);
+      setMetaTag('meta[property="og:type"]', 'property', 'og:type', 'website');
+      setMetaTag('meta[property="og:title"]', 'property', 'og:title', pageTitle);
+      setMetaTag(
+        'meta[property="og:description"]',
+        'property',
+        'og:description',
+        pageDesc
+      );
+      setMetaTag('meta[property="og:url"]', 'property', 'og:url', pageUrl);
+      setMetaTag(
+        'meta[property="og:image"]',
+        'property',
+        'og:image',
+        defaultImage
+      );
+      setMetaTag(
+        'meta[property="og:image:secure_url"]',
+        'property',
+        'og:image:secure_url',
+        defaultImage
+      );
+      setMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', pageTitle);
+      setMetaTag(
+        'meta[name="twitter:description"]',
+        'name',
+        'twitter:description',
+        pageDesc
+      );
+      setMetaTag(
+        'meta[name="twitter:image"]',
+        'name',
+        'twitter:image',
+        defaultImage
+      );
+      const canonical = document.head.querySelector(
+        'link[rel="canonical"]'
+      ) as HTMLLinkElement | null;
+      if (canonical) canonical.href = pageUrl;
+    }
+  }, [
+    currentView,
+    selectedProduct,
+    storeSettings.storeName,
+    referralSettings.publicSiteUrl,
+    paymentSettings.pkrPerInrRate,
+  ]);
 
   // If a restored product ID no longer exists after hydration, return smoothly to catalog
   useEffect(() => {
@@ -825,7 +1030,7 @@ export default function App() {
   }, [storeHydrated, isCloudSeeded, currentView, selectedProduct?.id, isAdminAccount]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
+    const matched = products.filter((product) => {
       const matchesCategory =
         activeCategory === 'All Files' ||
         (activeCategory === 'HTML Hack' &&
@@ -847,9 +1052,30 @@ export default function App() {
           ? 'color prediction pdf'.includes(q)
           : false);
 
-      return matchesCategory && matchesSearch;
+      const matchesFilter =
+        sortOption === 'freeOnly'
+          ? Boolean(product.isFree)
+          : sortOption === 'saved'
+          ? wishlistIds.includes(product.id)
+          : true;
+
+      return matchesCategory && matchesSearch && matchesFilter;
     });
-  }, [products, activeCategory, searchQuery]);
+
+    const sorted = [...matched];
+    if (sortOption === 'priceLow') {
+      sorted.sort((a, b) => (a.isFree ? 0 : a.pricePkr) - (b.isFree ? 0 : b.pricePkr));
+    } else if (sortOption === 'priceHigh') {
+      sorted.sort((a, b) => (b.isFree ? 0 : b.pricePkr) - (a.isFree ? 0 : a.pricePkr));
+    } else if (sortOption === 'newest') {
+      sorted.sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return tb - ta;
+      });
+    }
+    return sorted;
+  }, [products, activeCategory, searchQuery, sortOption, wishlistIds]);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -857,12 +1083,16 @@ export default function App() {
   );
 
   const userOrders = useMemo(() => {
-    if (!user) return guestOrders;
-    if (isAdminAccount) {
-      return orders.filter((o) => o.userId === user.id);
-    }
-    return orders;
-  }, [orders, guestOrders, user, isAdminAccount]);
+    const base = !user
+      ? guestOrders
+      : isAdminAccount
+      ? orders.filter((o) => o.userId === user.id)
+      : orders;
+    if (trackedOrders.length === 0) return base;
+    const seen = new Set(base.map((o) => o.id));
+    const extras = trackedOrders.filter((o) => !seen.has(o.id));
+    return extras.length > 0 ? [...extras, ...base] : base;
+  }, [orders, guestOrders, trackedOrders, user, isAdminAccount]);
 
   const checkoutItems: OrderItem[] = useMemo(() => {
     if (checkoutMode === 'buyNow' && buyNowProduct) {
@@ -902,10 +1132,10 @@ export default function App() {
   }, [checkoutMode, buyNowProduct, cart, products]);
 
   const handleCopyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextReliable(text);
+    if (ok) {
       showToast(`${label} copied`);
-    } catch {
+    } else {
       showToast(`Copy: ${text}`);
     }
   };
@@ -984,6 +1214,8 @@ export default function App() {
     paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
+    couponCode?: string;
+    discountInr?: number;
     items: OrderItem[];
     referredByCode?: string;
     referredByUserId?: string;
@@ -1028,6 +1260,8 @@ export default function App() {
           paymentScreenshotUrl: payload.paymentScreenshotUrl || undefined,
           totalPkr: payload.totalPkr,
           totalUsdt: payload.totalUsdt,
+          couponCode: payload.couponCode || undefined,
+          discountInr: payload.discountInr || undefined,
           items: payload.items.map((item) => ({ ...item, downloadUrl: '' })),
           status: 'Pending Verification',
           createdAt: new Date().toISOString(),
@@ -1199,6 +1433,20 @@ export default function App() {
     nextStatus: OrderStatus
   ) => {
     try {
+      let walletDebited = false;
+      if (
+        nextStatus === 'Verified / Approved' &&
+        order.paymentMethod === 'Wallet'
+      ) {
+        const orderInr = convertPkrToInr(
+          order.totalPkr,
+          paymentSettings.pkrPerInrRate
+        );
+        walletDebited = await debitWalletForApprovedOrder({
+          order,
+          amountInr: orderInr,
+        });
+      }
       await updateOrderStatusInFirestore(
         order,
         nextStatus,
@@ -1230,6 +1478,8 @@ export default function App() {
         nextStatus === 'Verified / Approved'
           ? bonusCredited > 0
             ? `Order ${order.id} approved · ₹${bonusCredited} referral bonus credited!`
+            : walletDebited
+            ? `Order ${order.id} approved — wallet debited & link unlocked`
             : `Order ${order.id} approved — link unlocked`
           : `Order ${order.id} marked pending`
       );
@@ -1330,6 +1580,20 @@ export default function App() {
       />
 
       <main className="flex-1">
+        {(currentView === 'catalog' || currentView === 'detail') &&
+          storeHydrated &&
+          storeSettings.activityTickerEnabled !== false && (
+            <RealActivityTicker
+              products={products}
+              activities={publicActivities}
+              onOpenProduct={(productId) => {
+                if (isCloudSeeded && !isAdminAccount) {
+                  void recordProductStat(productId, 'click', false);
+                }
+                navigateTo('detail', { productId });
+              }}
+            />
+          )}
         <div
           key={currentView}
           className="motion-safe:animate-[viewEnter_180ms_cubic-bezier(0.16,1,0.3,1)]"
@@ -1410,26 +1674,52 @@ export default function App() {
                 })}
               </div>
 
-              <div className="relative w-full md:w-72 shrink-0">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search APK, HTML, Analysis PDF..."
-                  aria-label="Search digital files"
-                  className="w-full min-h-[42px] pl-10 pr-9 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+                <div className="relative flex-1 md:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search APK, HTML, Analysis PDF..."
+                    aria-label="Search digital files"
+                    className="w-full min-h-[42px] pl-10 pr-9 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={sortOption}
+                  onChange={(e) =>
+                    setSortOption(
+                      e.target.value as
+                        | 'newest'
+                        | 'priceLow'
+                        | 'priceHigh'
+                        | 'freeOnly'
+                        | 'saved'
+                    )
+                  }
+                  aria-label="Sort or filter products"
+                  className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-xs font-semibold text-slate-700 shrink-0"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="priceLow">Price: Low–High</option>
+                  <option value="priceHigh">Price: High–Low</option>
+                  <option value="freeOnly">Free Only</option>
+                  <option value="saved">
+                    Saved{wishlistIds.length > 0 ? ` (${wishlistIds.length})` : ''}
+                  </option>
+                </select>
               </div>
             </div>
 
@@ -1483,6 +1773,7 @@ export default function App() {
                     onClick={() => {
                       setActiveCategory('All Files');
                       setSearchQuery('');
+                      setSortOption('newest');
                     }}
                     className="mt-4 min-h-[42px] px-4 rounded-xl bg-violet-700 text-white text-xs font-semibold"
                   >
@@ -1508,9 +1799,20 @@ export default function App() {
                         : storeSettings.avatarUrl
                     }
                     pkrPerInrRate={paymentSettings.pkrPerInrRate}
+                    isWishlisted={wishlistIds.includes(product.id)}
+                    onToggleWishlist={handleToggleWishlist}
                     onViewProduct={handleViewProduct}
                     onDownloadFree={handleDownloadFree}
                     onAddToCart={handleAddToCart}
+                    onShareProduct={(prod) => {
+                      const shareRef = !isAdminAccount && user?.username ? user.username : null;
+                      const url = buildProductShareUrl({
+                        productId: prod.id,
+                        configuredSiteUrl: referralSettings.publicSiteUrl,
+                        referralCode: shareRef,
+                      });
+                      handleCopyText(url, 'Product link');
+                    }}
                   />
                 ))}
               </div>
@@ -1533,10 +1835,17 @@ export default function App() {
             product={selectedProduct}
             storeSettings={storeSettings}
             pkrPerInrRate={paymentSettings.pkrPerInrRate}
+            publicSiteUrl={referralSettings.publicSiteUrl}
+            shareReferralCode={
+              !isAdminAccount && user?.username ? user.username : null
+            }
+            isWishlisted={wishlistIds.includes(selectedProduct.id)}
+            onToggleWishlist={handleToggleWishlist}
             onBack={() => navigateTo('catalog')}
             onBuyNow={handleBuyNow}
             onAddToCart={handleAddToCart}
             onDownloadFree={handleDownloadFree}
+            onCopyLink={handleCopyText}
           />
         )}
 
@@ -1554,6 +1863,7 @@ export default function App() {
               items={checkoutItems}
               paymentSettings={paymentSettings}
               user={user}
+              walletBalanceInr={walletSummary.balanceInr}
               submitting={submittingOrder}
               onBack={() =>
                 navigateTo(
@@ -1581,6 +1891,16 @@ export default function App() {
             onDownloadItem={(item) => {
               triggerFileDownload(item.fileName, item.downloadUrl, item.title);
               showToast(`Opening ${item.title}`);
+            }}
+            onOrderFound={(found) => {
+              setTrackedOrders((prev) => [
+                found,
+                ...prev.filter((o) => o.id !== found.id),
+              ]);
+              if (!user) {
+                setGuestOrders(addGuestOrderLocally(found));
+              }
+              showToast(`Order ${found.id} loaded!`);
             }}
           />
         )}

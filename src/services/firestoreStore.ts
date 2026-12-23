@@ -7,6 +7,7 @@ import {
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -25,6 +26,7 @@ import {
 } from '../data/defaultStore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  Coupon,
   Order,
   OrderItem,
   OrderStatus,
@@ -32,6 +34,7 @@ import {
   PaymentSettings,
   Product,
   ProductStats,
+  PublicActivity,
   ReferralCodeEntry,
   StoreSettings,
   UserProfile,
@@ -306,6 +309,9 @@ function mapOrderDoc(docId: string, d: Record<string, unknown>): Order {
         : undefined,
     totalPkr: Number(d.totalPkr || 0),
     totalUsdt: Number(d.totalUsdt || 0),
+    couponCode: d.couponCode ? String(d.couponCode) : undefined,
+    discountInr:
+      typeof d.discountInr === 'number' ? d.discountInr : undefined,
     items: Array.isArray(d.items) ? (d.items as OrderItem[]) : [],
     status: d.status as OrderStatus,
     referredByCode: d.referredByCode ? String(d.referredByCode) : undefined,
@@ -340,6 +346,10 @@ export function subscribePublicStore(
           avatarUrl: String(d.avatarUrl ?? DEFAULT_STORE_SETTINGS.avatarUrl),
           liveOfferEnabled: Boolean(d.liveOfferEnabled),
           liveOfferText: String(d.liveOfferText ?? ''),
+          activityTickerEnabled:
+            typeof d.activityTickerEnabled === 'boolean'
+              ? d.activityTickerEnabled
+              : true,
           supportPhone: String(
             d.supportPhone ?? DEFAULT_STORE_SETTINGS.supportPhone
           ),
@@ -1152,6 +1162,10 @@ export async function saveStoreSettingsToFirestore(
       avatarUrl: clampStr(settings.avatarUrl, 500),
       liveOfferEnabled: Boolean(settings.liveOfferEnabled),
       liveOfferText: clampStr(settings.liveOfferText, 300),
+      activityTickerEnabled:
+        typeof settings.activityTickerEnabled === 'boolean'
+          ? settings.activityTickerEnabled
+          : true,
       supportPhone: clampStr(settings.supportPhone, 40),
       supportTelegram: clampStr(settings.supportTelegram, 60),
       supportTelegramSupport: clampStr(settings.supportTelegramSupport, 60),
@@ -1324,6 +1338,10 @@ export async function clearAllProductsFromFirestore(
         avatarUrl: clampStr(storeSettings.avatarUrl, 500),
         liveOfferEnabled: Boolean(storeSettings.liveOfferEnabled),
         liveOfferText: clampStr(storeSettings.liveOfferText, 300),
+        activityTickerEnabled:
+          typeof storeSettings.activityTickerEnabled === 'boolean'
+            ? storeSettings.activityTickerEnabled
+            : true,
         supportPhone: clampStr(storeSettings.supportPhone, 40),
         supportTelegram: clampStr(storeSettings.supportTelegram, 60),
         supportTelegramSupport: clampStr(
@@ -1384,6 +1402,8 @@ export async function createOrderInFirestore(
     paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
+    couponCode?: string;
+    discountInr?: number;
     items: OrderItem[];
     referredByCode?: string;
     referredByUserId?: string;
@@ -1429,6 +1449,11 @@ export async function createOrderInFirestore(
     const cleanUsername = clampStr(payload.buyerUsername, 40);
     if (cleanEmail) orderDoc.buyerEmail = cleanEmail;
     if (cleanUsername) orderDoc.buyerUsername = cleanUsername;
+    const cleanCoupon = normalizeCouponCode(payload.couponCode || '');
+    if (cleanCoupon && cleanCoupon.length >= 3) {
+      orderDoc.couponCode = cleanCoupon;
+      orderDoc.discountInr = Math.max(0, Math.round(Number(payload.discountInr) || 0));
+    }
     const rawProof = (payload.paymentScreenshotUrl || '').trim();
     if (
       rawProof &&
@@ -1544,9 +1569,85 @@ export async function updateOrderStatusInFirestore(
       items: nextItems,
       updatedAt: serverTimestamp(),
     });
+
+    // Publish or remove non-PII public verified-order activity entry (strictly admin-only)
+    try {
+      const activityRef = doc(db, 'public_activity', order.id);
+      if (nextStatus === 'Verified / Approved' && order.items[0]) {
+        const firstItem = order.items[0];
+        const safeFormat = ['HTML', 'APK', 'VIDEO', 'PDF', 'TOOL'].includes(
+          firstItem.format
+        )
+          ? firstItem.format
+          : 'TOOL';
+        const safeProdId = String(firstItem.productId || '')
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 128);
+        const safeTitle = String(firstItem.title || '').trim().slice(0, 140);
+        if (safeProdId && safeTitle) {
+          await setDoc(activityRef, {
+            id: order.id,
+            kind: 'verified_order',
+            productId: safeProdId,
+            productTitle: safeTitle,
+            format: safeFormat,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } else {
+        const { deleteDoc } = await import('firebase/firestore');
+        await deleteDoc(activityRef);
+      }
+    } catch {
+      // Non-blocking: never fail order approval if optional public feed update fails
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export function subscribePublicActivity(
+  onItems: (items: PublicActivity[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'public_activity'),
+    orderBy('createdAt', 'desc'),
+    limit(8)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: PublicActivity[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const createdAt =
+            data.createdAt instanceof Timestamp
+              ? data.createdAt.toDate().toISOString()
+              : typeof data.createdAt === 'string'
+              ? data.createdAt
+              : new Date().toISOString();
+          return {
+            id: String(data.id || d.id),
+            kind:
+              data.kind === 'new_listing' ? 'new_listing' : 'verified_order',
+            productId: String(data.productId || ''),
+            productTitle: String(data.productTitle || ''),
+            format: (['HTML', 'APK', 'VIDEO', 'PDF', 'TOOL'].includes(
+              data.format
+            )
+              ? data.format
+              : 'TOOL') as PublicActivity['format'],
+            createdAt,
+          } satisfies PublicActivity;
+        })
+        .filter((item) => Boolean(item.productId && item.productTitle));
+      onItems(list);
+    },
+    () => {
+      onItems([]);
+    }
+  );
 }
 
 export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
@@ -1554,6 +1655,127 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
   try {
     const { deleteDoc } = await import('firebase/firestore');
     await deleteDoc(doc(db, 'orders', orderId));
+    try {
+      await deleteDoc(doc(db, 'public_activity', orderId));
+    } catch {
+      // Ignore if activity doc didn't exist
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function lookupOrderById(rawOrderId: string): Promise<Order | null> {
+  const cleanId = (rawOrderId || '').trim().toUpperCase().replace(/^ORD-/, 'ORD-');
+  const exactId = (rawOrderId || '').trim();
+  const candidate = /^ORD-\d{6}-[a-f0-9]{8}$/.test(exactId)
+    ? exactId
+    : /^ORD-\d{6}-[A-F0-9]{8}$/.test(cleanId)
+    ? `ORD-${cleanId.slice(4, 10)}-${cleanId.slice(11).toLowerCase()}`
+    : exactId;
+  if (!/^ORD-\d{6}(-[a-f0-9]{8})?$/.test(candidate)) {
+    return null;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'orders', candidate));
+    if (!snap.exists()) return null;
+    return mapOrderDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeCouponCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+}
+
+function mapCouponDoc(docId: string, d: Record<string, unknown>): Coupon {
+  return {
+    code: normalizeCouponCode(String(d.code || docId)),
+    percentOff: Math.min(90, Math.max(1, Number(d.percentOff) || 0)),
+    minOrderInr: Math.max(0, Number(d.minOrderInr) || 0),
+    active: Boolean(d.active),
+    note: d.note ? String(d.note) : undefined,
+    createdAt: timestampToIso(d.createdAt),
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
+export async function lookupCouponByCode(rawCode: string): Promise<Coupon | null> {
+  const code = normalizeCouponCode(rawCode);
+  if (code.length < 3) return null;
+  try {
+    const snap = await getDoc(doc(db, 'coupons', code));
+    if (!snap.exists()) return null;
+    return mapCouponDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeCoupons(
+  onCoupons: (coupons: Coupon[]) => void
+): () => void {
+  const q = query(collection(db, 'coupons'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onCoupons(
+        snap.docs.map((d) => mapCouponDoc(d.id, d.data() as Record<string, unknown>))
+      );
+    },
+    () => {
+      onCoupons([]);
+    }
+  );
+}
+
+export async function saveCouponToFirestore(input: {
+  code: string;
+  percentOff: number;
+  minOrderInr: number;
+  active: boolean;
+  note?: string;
+  isNew: boolean;
+}): Promise<void> {
+  const code = normalizeCouponCode(input.code);
+  if (code.length < 3) {
+    throw new Error('Coupon code must be at least 3 characters (letters, numbers, - or _).');
+  }
+  const path = `coupons/${code}`;
+  try {
+    const ref = doc(db, 'coupons', code);
+    const payload: Record<string, unknown> = {
+      code,
+      percentOff: Math.min(90, Math.max(1, Math.round(Number(input.percentOff) || 10))),
+      minOrderInr: Math.min(100000, Math.max(0, Math.round(Number(input.minOrderInr) || 0))),
+      active: Boolean(input.active),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanNote = clampStr(input.note, 160);
+    if (cleanNote) payload.note = cleanNote;
+    if (input.isNew) {
+      payload.createdAt = serverTimestamp();
+      await setDoc(ref, payload);
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCouponFromFirestore(code: string): Promise<void> {
+  const cleanCode = normalizeCouponCode(code);
+  if (!cleanCode) return;
+  const path = `coupons/${cleanCode}`;
+  try {
+    const { deleteDoc } = await import('firebase/firestore');
+    await deleteDoc(doc(db, 'coupons', cleanCode));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1590,6 +1812,10 @@ export async function seedDefaultStoreToFirestore(
       avatarUrl: clampStr(storeSettings.avatarUrl, 500),
       liveOfferEnabled: Boolean(storeSettings.liveOfferEnabled),
       liveOfferText: clampStr(storeSettings.liveOfferText, 300),
+      activityTickerEnabled:
+        typeof storeSettings.activityTickerEnabled === 'boolean'
+          ? storeSettings.activityTickerEnabled
+          : true,
       supportPhone: clampStr(storeSettings.supportPhone, 40),
       supportTelegram: clampStr(storeSettings.supportTelegram, 60),
       supportTelegramSupport: clampStr(

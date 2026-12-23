@@ -8,13 +8,18 @@ import {
   IndianRupee,
   ShieldCheck,
   Smartphone,
+  Tag,
   UserCheck,
   Wallet,
+  X,
 } from 'lucide-react';
 import { DEFAULT_PHONEPE_QR_PATH } from '../data/defaultStore';
+import { lookupCouponByCode, normalizeCouponCode } from '../services/firestoreStore';
 import {
+  convertInrToPkr,
   convertPkrToInr,
   convertPkrToUsdt,
+  Coupon,
   DEFAULT_PKR_PER_INR,
   formatProductTypeLabel,
   OrderItem,
@@ -30,6 +35,7 @@ interface CheckoutViewProps {
   items: OrderItem[];
   paymentSettings: PaymentSettings;
   user: UserProfile | null;
+  walletBalanceInr?: number;
   submitting: boolean;
   referral?: { code: string; referrerUserId: string; referrerName: string } | null;
   onBack: () => void;
@@ -45,6 +51,8 @@ interface CheckoutViewProps {
     paymentScreenshotUrl?: string;
     totalPkr: number;
     totalUsdt: number;
+    couponCode?: string;
+    discountInr?: number;
     items: OrderItem[];
     referredByCode?: string;
     referredByUserId?: string;
@@ -55,6 +63,7 @@ export function CheckoutView({
   items,
   paymentSettings,
   user,
+  walletBalanceInr = 0,
   submitting,
   referral,
   onBack,
@@ -62,8 +71,8 @@ export function CheckoutView({
   onCopyText,
   onSubmitOrder,
 }: CheckoutViewProps) {
-  const totalPkr = items.reduce((s, i) => s + i.pricePkr * i.quantity, 0);
-  const totalUsdt = items.reduce((s, i) => {
+  const baseTotalPkr = items.reduce((s, i) => s + i.pricePkr * i.quantity, 0);
+  const baseTotalUsdt = items.reduce((s, i) => {
     const unitUsdt =
       i.priceUsdt > 0
         ? i.priceUsdt
@@ -75,8 +84,28 @@ export function CheckoutView({
     paymentSettings.pkrPerInrRate > 0
       ? paymentSettings.pkrPerInrRate
       : DEFAULT_PKR_PER_INR;
-  const totalInr = convertPkrToInr(totalPkr, pkrPerInrRate);
+  const baseTotalInr = convertPkrToInr(baseTotalPkr, pkrPerInrRate);
 
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponStatus, setCouponStatus] = useState<'idle' | 'checking' | 'error'>('idle');
+  const [couponError, setCouponError] = useState('');
+
+  const discountFactor =
+    appliedCoupon && appliedCoupon.active && baseTotalInr >= appliedCoupon.minOrderInr
+      ? appliedCoupon.percentOff / 100
+      : 0;
+  const discountInr =
+    discountFactor > 0 ? Math.min(baseTotalInr - 1, Math.round(baseTotalInr * discountFactor)) : 0;
+  const totalInr = Math.max(1, baseTotalInr - discountInr);
+  const totalPkr =
+    discountFactor > 0 ? Math.max(1, Math.round(baseTotalPkr * (1 - discountFactor))) : baseTotalPkr;
+  const totalUsdt =
+    discountFactor > 0
+      ? Math.max(0.01, Math.round(baseTotalUsdt * (1 - discountFactor) * 100) / 100)
+      : baseTotalUsdt;
+
+  const canPayWithWallet = Boolean(user && walletBalanceInr >= totalInr && totalInr > 0);
   const roundedTotalPkr = Math.round(totalPkr);
   const [initialDraft] = useState(() => loadCheckoutDraft());
 
@@ -149,10 +178,40 @@ export function CheckoutView({
       setAmountPaid(`$${totalUsdt.toFixed(2)} USDT`);
     } else if (paymentMethod === 'NayaPay') {
       setAmountPaid(`Rs ${roundedTotalPkr.toLocaleString('en-PK')} PKR`);
+    } else if (paymentMethod === 'Wallet') {
+      setAmountPaid(`₹${totalInr} INR (Wallet)`);
     } else {
       setAmountPaid(`₹${totalInr} INR`);
     }
   }, [paymentMethod, totalUsdt, totalInr, roundedTotalPkr]);
+
+  const handleApplyCoupon = async () => {
+    const clean = normalizeCouponCode(couponInput);
+    if (clean.length < 3) {
+      setCouponStatus('error');
+      setCouponError('Enter a valid promo code (min 3 characters).');
+      return;
+    }
+    setCouponStatus('checking');
+    setCouponError('');
+    const found = await lookupCouponByCode(clean);
+    if (!found || !found.active) {
+      setAppliedCoupon(null);
+      setCouponStatus('error');
+      setCouponError('Invalid or expired promo code.');
+      return;
+    }
+    if (baseTotalInr < found.minOrderInr) {
+      setAppliedCoupon(null);
+      setCouponStatus('error');
+      setCouponError(`Minimum order ₹${found.minOrderInr.toLocaleString('en-IN')} INR required for ${found.code}.`);
+      return;
+    }
+    setAppliedCoupon(found);
+    setCouponInput(found.code);
+    setCouponStatus('idle');
+    setCouponError('');
+  };
 
   const handleCopy = (value: string, label: string) => {
     onCopyText(value, label);
@@ -162,9 +221,20 @@ export function CheckoutView({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!buyerName.trim() || !buyerContact.trim() || !transactionId.trim()) {
+    const isWallet = paymentMethod === 'Wallet';
+    if (isWallet && !canPayWithWallet) {
+      setErrorMsg('Insufficient wallet balance for this order.');
+      return;
+    }
+    const finalTid = isWallet
+      ? `WALLET-PAY-${Date.now().toString(36).toUpperCase()}`
+      : transactionId.trim();
+
+    if (!buyerName.trim() || !buyerContact.trim() || !finalTid) {
       setErrorMsg(
-        'Please fill in your Name, Telegram ID, and Transaction ID.'
+        isWallet
+          ? 'Please fill in your Name and Telegram ID.'
+          : 'Please fill in your Name, Telegram ID, and Transaction ID.'
       );
       return;
     }
@@ -187,10 +257,12 @@ export function CheckoutView({
       buyerEmail: buyerEmail.trim() || undefined,
       paymentMethod,
       amountPaid: amountPaid.trim(),
-      transactionId: transactionId.trim(),
-      paymentScreenshotUrl: paymentScreenshotUrl || undefined,
+      transactionId: finalTid,
+      paymentScreenshotUrl: isWallet ? undefined : paymentScreenshotUrl || undefined,
       totalPkr,
       totalUsdt,
+      couponCode: appliedCoupon && discountInr > 0 ? appliedCoupon.code : undefined,
+      discountInr: appliedCoupon && discountInr > 0 ? discountInr : undefined,
       items,
       referredByCode: attributedRef?.code,
       referredByUserId: attributedRef?.referrerUserId,
@@ -255,28 +327,41 @@ export function CheckoutView({
               1. Select Payment Method
             </h2>
 
-            <div className="grid grid-cols-3 gap-2">
-              {(['NayaPay', 'PhonePe', 'USDT'] as PaymentMethod[]).map((method) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(['NayaPay', 'PhonePe', 'USDT', 'Wallet'] as PaymentMethod[]).map((method) => {
                 const active = paymentMethod === method;
+                const isWalletBtn = method === 'Wallet';
                 const regionLabel =
                   method === 'NayaPay'
                     ? 'Pakistan · PKR'
                     : method === 'PhonePe'
                     ? 'Indian · INR'
-                    : 'All World';
+                    : method === 'USDT'
+                    ? 'All World'
+                    : user
+                    ? `₹${Math.round(walletBalanceInr).toLocaleString('en-IN')}`
+                    : 'Sign in';
                 return (
                   <button
                     key={method}
                     type="button"
-                    onClick={() => setPaymentMethod(method)}
+                    onClick={() => {
+                      if (isWalletBtn && !user) {
+                        onOpenAuth();
+                        return;
+                      }
+                      setPaymentMethod(method);
+                    }}
                     className={`min-h-[58px] px-2 sm:px-3 py-2 rounded-xl border transition-all flex flex-col items-center justify-center gap-0.5 ${
                       active
-                        ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
+                        ? isWalletBtn
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-violet-700 text-white border-violet-700 shadow-xs'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
-                      {method === 'USDT' ? (
+                      {method === 'USDT' || isWalletBtn ? (
                         <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       ) : method === 'NayaPay' ? (
                         <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -286,8 +371,12 @@ export function CheckoutView({
                       <span className="truncate">{method}</span>
                     </span>
                     <span
-                      className={`text-[10px] sm:text-[11px] font-medium leading-tight ${
-                        active ? 'text-violet-100' : 'text-slate-500'
+                      className={`text-[10px] sm:text-[11px] font-medium leading-tight tabular-nums ${
+                        active
+                          ? isWalletBtn
+                            ? 'text-emerald-100'
+                            : 'text-violet-100'
+                          : 'text-slate-500'
                       }`}
                     >
                       {regionLabel}
@@ -299,6 +388,43 @@ export function CheckoutView({
 
             {/* Account Details & QR Code Card */}
             <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-4">
+              {paymentMethod === 'Wallet' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                        Pay with Wallet Balance
+                      </p>
+                      <p className="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-0.5">
+                        ₹{Math.round(walletBalanceInr).toLocaleString('en-IN')} INR
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500">
+                        ≈ Rs {convertInrToPkr(walletBalanceInr, pkrPerInrRate).toLocaleString('en-PK')} PKR available
+                      </p>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <span className="text-[11px] text-slate-500 block">Order Total</span>
+                      <span className="font-display font-bold text-lg text-violet-700">
+                        ₹{totalInr.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                  {canPayWithWallet ? (
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+                      No TID or screenshot needed! Remaining balance after approval:{' '}
+                      <strong className="font-mono">
+                        ₹{Math.max(0, Math.round(walletBalanceInr - totalInr)).toLocaleString('en-IN')} INR
+                      </strong>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                      {user
+                        ? `Insufficient wallet balance — need ₹${Math.max(1, Math.round(totalInr - walletBalanceInr)).toLocaleString('en-IN')} more, or choose NayaPay / PhonePe / USDT.`
+                        : 'Sign in to use your wallet balance.'}
+                    </div>
+                  )}
+                </div>
+              )}
               {paymentMethod === 'NayaPay' && (
                 <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
                   <PaymentQrBox
@@ -605,58 +731,68 @@ export function CheckoutView({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Amount Paid
-                </label>
-                <input
-                  type="text"
-                  value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
-                  placeholder="e.g. Rs 500 PKR, ₹154 INR or $1.8 USDT"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono tabular-nums"
-                  required
-                />
-              </div>
+            {paymentMethod !== 'Wallet' && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      Amount Paid
+                    </label>
+                    <input
+                      type="text"
+                      value={amountPaid}
+                      onChange={(e) => setAmountPaid(e.target.value)}
+                      placeholder="e.g. Rs 500 PKR, ₹154 INR or $1.8 USDT"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono tabular-nums"
+                      required
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  {paymentMethod === 'PhonePe'
-                    ? 'UTR / Reference / Transaction ID'
-                    : 'Transaction ID / TID / TxID'}
-                </label>
-                <input
-                  type="text"
-                  value={transactionId}
-                  onChange={(e) => setTransactionId(e.target.value)}
-                  placeholder={
-                    paymentMethod === 'PhonePe'
-                      ? 'e.g. 432198765432'
-                      : 'e.g. 84920194712'
-                  }
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
-                  required
-                />
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      {paymentMethod === 'PhonePe'
+                        ? 'UTR / Reference / Transaction ID'
+                        : 'Transaction ID / TID / TxID'}
+                    </label>
+                    <input
+                      type="text"
+                      value={transactionId}
+                      onChange={(e) => setTransactionId(e.target.value)}
+                      placeholder={
+                        paymentMethod === 'PhonePe'
+                          ? 'e.g. 432198765432'
+                          : 'e.g. 84920194712'
+                      }
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:border-violet-600 focus:outline-none text-sm font-mono"
+                      required
+                    />
+                  </div>
+                </div>
 
-            <PaymentScreenshotUploader
-              value={paymentScreenshotUrl}
-              onChange={setPaymentScreenshotUrl}
-              label="Upload Payment Screenshot (Recommended)"
-              helperText="Attach your NayaPay, PhonePe, or USDT payment screenshot so the admin can view & approve your order quickly."
-            />
+                <PaymentScreenshotUploader
+                  value={paymentScreenshotUrl}
+                  onChange={setPaymentScreenshotUrl}
+                  label="Upload Payment Screenshot (Recommended)"
+                  helperText="Attach your NayaPay, PhonePe, or USDT payment screenshot so the admin can view & approve your order quickly."
+                />
+              </>
+            )}
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+              disabled={submitting || (paymentMethod === 'Wallet' && !canPayWithWallet)}
+              className={`w-full min-h-[48px] px-5 rounded-xl disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm ${
+                paymentMethod === 'Wallet'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-violet-700 hover:bg-violet-800'
+              }`}
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>
                 {submitting
                   ? 'Submitting Order...'
+                  : paymentMethod === 'Wallet'
+                  ? `Pay ₹${totalInr.toLocaleString('en-IN')} from Wallet`
                   : 'Submit Order for Verification'}
               </span>
             </button>
@@ -700,9 +836,71 @@ export function CheckoutView({
             ))}
           </div>
 
+          {/* Promo / Coupon Code Input */}
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <Tag className="w-3.5 h-3.5 text-violet-700" />
+              <span>Promo / Discount Code</span>
+            </label>
+            {appliedCoupon && discountInr > 0 ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <span className="font-mono font-bold text-emerald-800">
+                    {appliedCoupon.code}
+                  </span>{' '}
+                  <span className="text-emerald-700">
+                    ({appliedCoupon.percentOff}% OFF · -₹{discountInr.toLocaleString('en-IN')})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppliedCoupon(null);
+                    setCouponInput('');
+                    setCouponError('');
+                    setCouponStatus('idle');
+                  }}
+                  aria-label="Remove promo code"
+                  className="w-6 h-6 rounded-md text-emerald-700 hover:bg-emerald-100 flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => {
+                    setCouponInput(e.target.value.toUpperCase());
+                    if (couponError) setCouponError('');
+                  }}
+                  placeholder="Enter code (e.g. OFF20)"
+                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono uppercase"
+                />
+                <button
+                  type="button"
+                  disabled={couponStatus === 'checking'}
+                  onClick={handleApplyCoupon}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold shrink-0"
+                >
+                  {couponStatus === 'checking' ? '...' : 'Apply'}
+                </button>
+              </div>
+            )}
+            {couponError && (
+              <p className="text-[11px] font-medium text-red-600">{couponError}</p>
+            )}
+          </div>
+
           <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
             <span className="text-sm font-medium text-slate-600">Total</span>
             <div className="text-right tabular-nums">
+              {discountInr > 0 && (
+                <p className="text-[11px] font-mono text-slate-400 line-through">
+                  ₹{baseTotalInr.toLocaleString('en-IN')} INR
+                </p>
+              )}
               {paymentMethod === 'NayaPay' ? (
                 <>
                   <p className="font-display font-extrabold text-xl text-violet-700">
@@ -712,7 +910,7 @@ export function CheckoutView({
                     ≈ ₹{totalInr.toLocaleString('en-IN')} INR · ${totalUsdt.toFixed(2)} USDT
                   </p>
                 </>
-              ) : paymentMethod === 'PhonePe' ? (
+              ) : paymentMethod === 'PhonePe' || paymentMethod === 'Wallet' ? (
                 <>
                   <p className="font-display font-extrabold text-xl text-emerald-700">
                     ₹{totalInr.toLocaleString('en-IN')} INR

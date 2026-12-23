@@ -81,6 +81,21 @@ export function resolvePublicSiteBaseUrl(configuredUrl?: string): string {
   return DEFAULT_PUBLIC_SITE_URL;
 }
 
+export function buildProductShareUrl(input: {
+  productId: string;
+  configuredSiteUrl?: string;
+  referralCode?: string | null;
+}): string {
+  const base = resolvePublicSiteBaseUrl(input.configuredSiteUrl).replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  params.set('p', input.productId.trim());
+  const ref = normalizeReferralCode(input.referralCode || '');
+  if (ref.length >= 3) {
+    params.set('ref', ref);
+  }
+  return `${base}/?${params.toString()}`;
+}
+
 function randomHex(byteCount: number): string {
   const bytes = new Uint8Array(byteCount);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
@@ -921,4 +936,90 @@ export async function creditOrderReferralCommission(input: {
 
   await batch.commit();
   return commissionInr;
+}
+
+export async function debitWalletForApprovedOrder(input: {
+  order: Order;
+  amountInr: number;
+}): Promise<boolean> {
+  const { order, amountInr } = input;
+  if (order.paymentMethod !== 'Wallet' || amountInr <= 0 || !order.userId) {
+    return false;
+  }
+
+  const summaryRef = doc(db, 'users', order.userId, 'wallet', 'summary');
+  const [summarySnap, userSnap] = await Promise.all([
+    getDoc(summaryRef),
+    getDoc(doc(db, 'users', order.userId)),
+  ]);
+
+  if (!userSnap.exists()) {
+    throw new Error('Member account not found for this wallet order.');
+  }
+
+  // Idempotency check: skip if already debited for this orderId (single-field query to avoid composite index)
+  const { getDocs } = await import('firebase/firestore');
+  const existingSnap = await getDocs(
+    query(
+      collection(db, 'wallet_transactions'),
+      where('sourceOrderId', '==', order.id),
+      limit(10)
+    )
+  );
+  if (existingSnap.docs.some((d) => d.data().direction === 'debit')) {
+    return false;
+  }
+
+  const cur = summarySnap.exists()
+    ? mapWalletSummary(order.userId, summarySnap.data())
+    : emptyWalletSummary(order.userId);
+
+  if (cur.balanceInr < amountInr) {
+    throw new Error(
+      `Insufficient wallet balance (Available: ₹${cur.balanceInr.toLocaleString('en-IN')}, Order: ₹${amountInr.toLocaleString('en-IN')}).`
+    );
+  }
+
+  const txId = generateWalletTxId();
+  const ud = userSnap.data() as Record<string, unknown>;
+  const batch = writeBatch(db);
+
+  batch.set(summaryRef, {
+    userId: order.userId,
+    balanceInr: Math.round((cur.balanceInr - amountInr) * 100) / 100,
+    totalDepositedInr: cur.totalDepositedInr,
+    totalWithdrawnInr:
+      Math.round((cur.totalWithdrawnInr + amountInr) * 100) / 100,
+    totalReferralEarnedInr: cur.totalReferralEarnedInr,
+    referralCount: cur.referralCount,
+    updatedAt: serverTimestamp(),
+  });
+
+  const txData: Record<string, unknown> = {
+    id: txId,
+    userId: order.userId,
+    userName: clampStr(String(ud.name || order.buyerName || 'Member'), 100),
+    type: 'admin_adjustment',
+    status: 'Approved',
+    direction: 'debit',
+    amountInr,
+    method: 'Admin',
+    reference: order.id,
+    sourceOrderId: order.id,
+    note: `Wallet payment approved for order ${order.id}`,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (ud.username) txData.username = clampStr(String(ud.username), 40);
+  if (ud.contact) txData.userContact = clampStr(String(ud.contact), 120);
+
+  batch.set(doc(db, 'wallet_transactions', txId), txData);
+  batch.set(doc(db, 'users', order.userId, 'wallet_refs', txId), {
+    txId,
+    userId: order.userId,
+    createdAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+  return true;
 }

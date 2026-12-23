@@ -11,7 +11,7 @@ export type CategoryFilter =
   | 'Trick Videos'
   | 'PDF Learning';
 
-export type PaymentMethod = 'NayaPay' | 'PhonePe' | 'USDT';
+export type PaymentMethod = 'NayaPay' | 'PhonePe' | 'USDT' | 'Wallet';
 
 export const DEFAULT_PKR_PER_INR = 3.25;
 export const DEFAULT_PKR_PER_USDT = 278;
@@ -170,6 +170,7 @@ export interface StoreSettings {
   avatarUrl: string;
   liveOfferEnabled: boolean;
   liveOfferText: string;
+  activityTickerEnabled?: boolean;
   supportPhone: string;
   supportTelegram: string;
   supportTelegramSupport: string;
@@ -220,6 +221,8 @@ export interface Order {
   paymentScreenshotUrl?: string;
   totalPkr: number;
   totalUsdt: number;
+  couponCode?: string;
+  discountInr?: number;
   items: OrderItem[];
   status: OrderStatus;
   referredByCode?: string;
@@ -366,6 +369,25 @@ export interface WalletTransaction {
   accountName?: string;
   note?: string;
   sourceOrderId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PublicActivity {
+  id: string;
+  kind: 'verified_order' | 'new_listing';
+  productId: string;
+  productTitle: string;
+  format: ProductFormat;
+  createdAt: string;
+}
+
+export interface Coupon {
+  code: string;
+  percentOff: number;
+  minOrderInr: number;
+  active: boolean;
+  note?: string;
   createdAt: string;
   updatedAt?: string;
 }

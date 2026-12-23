@@ -2,12 +2,15 @@ import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
+  Check,
   CheckCircle2,
   Clock,
   CloudUpload,
+  Copy,
   Download,
   Eye,
   ImageUp,
+  Link2,
   Lock,
   Mail,
   MousePointerClick,
@@ -17,6 +20,7 @@ import {
   Save,
   Search,
   ShoppingCart,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -29,10 +33,18 @@ import {
   DEFAULT_STORE_SETTINGS,
   PRESET_IMAGES,
 } from '../data/defaultStore';
-import { fetchSingleProductDeliverable } from '../services/firestoreStore';
+import {
+  deleteCouponFromFirestore,
+  fetchSingleProductDeliverable,
+  normalizeCouponCode,
+  saveCouponToFirestore,
+  subscribeCoupons,
+} from '../services/firestoreStore';
+import { buildProductShareUrl } from '../services/walletStore';
 import {
   convertPkrToInr,
   convertPkrToUsdt,
+  Coupon,
   DEFAULT_PKR_PER_INR,
   DEFAULT_PKR_PER_USDT,
   formatProductTypeLabel,
@@ -55,6 +67,7 @@ import {
 } from '../utils/qrDecoder';
 import {
   buildBackupPayload,
+  copyTextReliable,
   loadAdminTab,
   normalizeDownloadUrl,
   saveAdminTab,
@@ -208,6 +221,7 @@ export function AdminPanel({
   );
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [copiedProdLinkId, setCopiedProdLinkId] = useState<string | null>(null);
   const [uploadingQrField, setUploadingQrField] = useState<
     'nayapayQrUrl' | 'phonepeQrUrl' | 'usdtQrUrl' | null
   >(null);
@@ -397,6 +411,71 @@ export function AdminPanel({
           );
         })
         .catch(() => undefined);
+    }
+  };
+
+  const startDuplicateProduct = (product: Product) => {
+    setIsCreatingNew(true);
+    const knownDeliverable = adminDeliverables[product.id];
+    const resolvedUrl = product.isFree
+      ? product.downloadUrl
+      : knownDeliverable ?? product.downloadUrl ?? '';
+    const slide1 = product.previewImage || product.thumbnails?.[0] || '';
+    const slide2 = product.thumbnails?.[1] || '';
+    const slide3 = product.thumbnails?.[2] || '';
+    setEditingProduct({
+      ...product,
+      id: `prod-${Date.now().toString(36)}`,
+      title: `${product.title} (Copy)`.slice(0, 140),
+      format: product.format === 'TOOL' ? 'PDF' : product.format,
+      previewImage: slide1,
+      downloadUrl: resolvedUrl,
+      thumbnails: [
+        slide1,
+        slide2 && slide2 !== slide1 ? slide2 : '',
+        slide3 && slide3 !== slide1 && slide3 !== slide2 ? slide3 : '',
+      ],
+      createdAt: new Date().toISOString(),
+    });
+    onNotify('Duplicated product — edit details and save to publish.');
+  };
+
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [couponCodeDraft, setCouponCodeDraft] = useState('');
+  const [couponPercentDraft, setCouponPercentDraft] = useState('20');
+  const [couponMinInrDraft, setCouponMinInrDraft] = useState('0');
+  const [couponNoteDraft, setCouponNoteDraft] = useState('');
+  const [couponSaving, setCouponSaving] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeCoupons(setCoupons);
+    return unsub;
+  }, []);
+
+  const handleAddCoupon = async (e: FormEvent) => {
+    e.preventDefault();
+    const code = normalizeCouponCode(couponCodeDraft);
+    if (code.length < 3) {
+      onNotify('Promo code must be at least 3 letters/numbers.');
+      return;
+    }
+    setCouponSaving(true);
+    try {
+      await saveCouponToFirestore({
+        code,
+        percentOff: Number(couponPercentDraft) || 20,
+        minOrderInr: Number(couponMinInrDraft) || 0,
+        active: true,
+        note: couponNoteDraft,
+        isNew: !coupons.some((c) => c.code === code),
+      });
+      setCouponCodeDraft('');
+      setCouponNoteDraft('');
+      onNotify(`Promo code ${code} saved.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not save promo code.');
+    } finally {
+      setCouponSaving(false);
     }
   };
 
@@ -916,6 +995,15 @@ export function AdminPanel({
                           {order.transactionId}
                         </strong>
                       </p>
+                      {order.couponCode && (
+                        <p className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-mono font-semibold text-emerald-800">
+                          <Tag className="w-3 h-3 shrink-0" />
+                          <span>
+                            Code: {order.couponCode}
+                            {order.discountInr ? ` (-₹${order.discountInr})` : ''}
+                          </span>
+                        </p>
+                      )}
                       {order.paymentScreenshotUrl && (
                         <div className="mt-2.5">
                           <PaymentScreenshotThumbButton
@@ -1877,6 +1965,51 @@ export function AdminPanel({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          onClick={async () => {
+                            const url = buildProductShareUrl({
+                              productId: p.id,
+                              configuredSiteUrl: referralSettings.publicSiteUrl,
+                            });
+                            const ok = await copyTextReliable(url);
+                            setCopiedProdLinkId(p.id);
+                            onNotify(
+                              ok
+                                ? `Product link copied: ${url}`
+                                : `Copy link: ${url}`
+                            );
+                            window.setTimeout(() => {
+                              setCopiedProdLinkId((prev) =>
+                                prev === p.id ? null : prev
+                              );
+                            }, 1800);
+                          }}
+                          aria-label={`Copy share link for ${p.title}`}
+                          title="Copy Netlify product link"
+                          className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+                            copiedProdLinkId === p.id
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 text-slate-600 hover:bg-violet-50 hover:text-violet-700'
+                          }`}
+                        >
+                          {copiedProdLinkId === p.id ? (
+                            <Check className="w-4 h-4" />
+                          ) : (
+                            <Link2 className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => startDuplicateProduct(p)}
+                          aria-label={`Duplicate ${p.title}`}
+                          title="Duplicate product"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-violet-50 hover:text-violet-700"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => startEditProduct(p)}
                           aria-label={`Edit ${p.title}`}
                           className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-violet-50 hover:text-violet-700"
@@ -1925,6 +2058,7 @@ export function AdminPanel({
 
       {/* TAB 3: STORE & SUPPORT */}
       {activeTab === 'store' && (
+        <>
         <form
           onSubmit={handleSaveStoreForm}
           className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4 max-w-3xl"
@@ -2008,6 +2142,23 @@ export function AdminPanel({
               }
               className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
             />
+
+            <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={storeDraft.activityTickerEnabled !== false}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    activityTickerEnabled: e.target.checked,
+                  })
+                }
+                className="w-4 h-4 accent-emerald-600 rounded"
+              />
+              <span className="text-sm font-semibold text-slate-800">
+                Show Top Activity Bar (New Listings &amp; Verified Orders)
+              </span>
+            </label>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2057,6 +2208,122 @@ export function AdminPanel({
             <span>{saving ? 'Saving...' : 'Save to Cloud'}</span>
           </button>
         </form>
+
+        {/* Promo / Discount Codes Manager */}
+        <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4 max-w-3xl">
+          <div className="flex items-center gap-2">
+            <Tag className="w-4 h-4 text-violet-700" />
+            <div>
+              <h3 className="font-display font-bold text-base text-slate-900">
+                Promo &amp; Discount Codes
+              </h3>
+              <p className="text-xs text-slate-500">
+                Create secret discount codes buyers can apply during checkout (e.g. OFF20).
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddCoupon} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <input
+              type="text"
+              value={couponCodeDraft}
+              onChange={(e) => setCouponCodeDraft(e.target.value.toUpperCase())}
+              placeholder="Code (e.g. OFF20)"
+              className="sm:col-span-4 min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono uppercase"
+              required
+            />
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={couponPercentDraft}
+              onChange={(e) => setCouponPercentDraft(e.target.value)}
+              placeholder="% Off"
+              className="sm:col-span-2 min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+              required
+            />
+            <input
+              type="number"
+              min={0}
+              value={couponMinInrDraft}
+              onChange={(e) => setCouponMinInrDraft(e.target.value)}
+              placeholder="Min ₹ INR"
+              className="sm:col-span-3 min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+            />
+            <button
+              type="submit"
+              disabled={couponSaving}
+              className="sm:col-span-3 min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{couponSaving ? 'Saving...' : 'Save Code'}</span>
+            </button>
+          </form>
+
+          {coupons.length === 0 ? (
+            <p className="text-xs text-slate-500">No promo codes created yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {coupons.map((c) => (
+                <div
+                  key={c.code}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-slate-900 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
+                      {c.code}
+                    </span>
+                    <span className="font-semibold text-emerald-700">
+                      {c.percentOff}% OFF
+                    </span>
+                    <span className="text-slate-500 font-mono">
+                      Min ₹{c.minOrderInr}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        c.active
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {c.active ? 'Active' : 'Paused'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveCouponToFirestore({
+                          ...c,
+                          active: !c.active,
+                          isNew: false,
+                        }).then(() =>
+                          onNotify(`${c.code} ${c.active ? 'paused' : 'activated'}.`)
+                        )
+                      }
+                      className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                    >
+                      {c.active ? 'Pause' : 'Enable'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        deleteCouponFromFirestore(c.code).then(() =>
+                          onNotify(`${c.code} deleted.`)
+                        )
+                      }
+                      aria-label={`Delete coupon ${c.code}`}
+                      className="min-w-[34px] min-h-[34px] rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-500 hover:text-red-600 flex items-center justify-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        </>
       )}
 
       {/* TAB 4: PAYMENTS */}

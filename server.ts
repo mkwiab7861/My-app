@@ -14,10 +14,14 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DEFAULT_OWNER_EMAIL = 'colourtradingofficial786@gmail.com';
+const DEFAULT_SHARED_APP_URL =
+  'https://ais-pre-nn2bqexprnzybihcm443ig-1039254637113.asia-east1.run.app';
+const PRODUCT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,120}$/;
 const ALLOWED_PAYMENT_METHODS = new Set([
   'NayaPay',
   'PhonePe',
   'USDT',
+  'Wallet',
   'JazzCash',
   'Easypaisa',
 ]);
@@ -28,11 +32,294 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_REQUESTS = 8;
 const DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
 const APPROVE_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const OG_CACHE_TTL_MS = 60 * 1000;
 
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
 
 const ipHits = new Map<string, number[]>();
 const sentOrderIds = new Map<string, number>();
+
+interface OgProductMeta {
+  id: string;
+  title: string;
+  description: string;
+  previewImage: string;
+  isFree: boolean;
+  pricePkr: number;
+}
+
+const ogProductCache = new Map<
+  string,
+  { meta: OgProductMeta | null; expiresAt: number }
+>();
+
+function loadFirebaseConfigForOg(): {
+  projectId: string;
+  databaseId: string;
+} | null {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+    if (!raw.projectId || !raw.firestoreDatabaseId) return null;
+    return {
+      projectId: raw.projectId,
+      databaseId: raw.firestoreDatabaseId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const FIREBASE_OG_CFG = loadFirebaseConfigForOg();
+
+function readFsString(
+  fields: Record<string, unknown>,
+  key: string
+): string {
+  const entry = fields[key] as { stringValue?: string } | undefined;
+  return typeof entry?.stringValue === 'string' ? entry.stringValue.trim() : '';
+}
+
+function readFsNumber(
+  fields: Record<string, unknown>,
+  key: string
+): number {
+  const entry = fields[key] as
+    | { integerValue?: string; doubleValue?: number }
+    | undefined;
+  if (typeof entry?.doubleValue === 'number' && Number.isFinite(entry.doubleValue)) {
+    return entry.doubleValue;
+  }
+  if (typeof entry?.integerValue === 'string') {
+    const n = Number(entry.integerValue);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function readFsBool(fields: Record<string, unknown>, key: string): boolean {
+  const entry = fields[key] as { booleanValue?: boolean } | undefined;
+  return Boolean(entry?.booleanValue);
+}
+
+async function fetchProductOgMeta(
+  productId: string
+): Promise<OgProductMeta | null> {
+  if (!FIREBASE_OG_CFG || !PRODUCT_ID_PATTERN.test(productId)) return null;
+  const now = Date.now();
+  const cached = ogProductCache.get(productId);
+  if (cached && cached.expiresAt > now) {
+    return cached.meta;
+  }
+
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_OG_CFG.projectId
+  )}/databases/${encodeURIComponent(
+    FIREBASE_OG_CFG.databaseId
+  )}/documents/products/${encodeURIComponent(productId)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  try {
+    const resp = await fetch(endpoint, { signal: controller.signal });
+    if (!resp.ok) {
+      if (ogProductCache.size > 100) ogProductCache.clear();
+      ogProductCache.set(productId, {
+        meta: null,
+        expiresAt: now + OG_CACHE_TTL_MS,
+      });
+      return null;
+    }
+    const json = (await resp.json()) as { fields?: Record<string, unknown> };
+    const fields = json.fields;
+    if (!fields) return null;
+    const title = readFsString(fields, 'title').slice(0, 110);
+    if (!title) return null;
+    const subtitle = readFsString(fields, 'subtitle');
+    const description = (
+      subtitle ||
+      readFsString(fields, 'description') ||
+      `Explore ${title} on Expert Store.`
+    ).slice(0, 160);
+    const rawImg = readFsString(fields, 'previewImage');
+    const previewImage =
+      /^https?:\/\//i.test(rawImg) ||
+      (rawImg.startsWith('/') && !rawImg.startsWith('//'))
+        ? rawImg
+        : '';
+    const meta: OgProductMeta = {
+      id: productId,
+      title,
+      description,
+      previewImage,
+      isFree: readFsBool(fields, 'isFree'),
+      pricePkr: readFsNumber(fields, 'pricePkr'),
+    };
+    if (ogProductCache.size > 100) ogProductCache.clear();
+    ogProductCache.set(productId, { meta, expiresAt: now + OG_CACHE_TTL_MS });
+    return meta;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractProductIdFromUrl(req: Request): string {
+  const qp = req.query as Record<string, unknown>;
+  const fromQuery =
+    cleanText(qp.p, 120) || cleanText(qp.product, 120);
+  if (fromQuery && PRODUCT_ID_PATTERN.test(fromQuery)) return fromQuery;
+
+  const match = (req.path || '').match(/^\/product\/([^/]+)\/?$/);
+  if (match && match[1]) {
+    try {
+      const decoded = decodeURIComponent(match[1]).trim();
+      if (PRODUCT_ID_PATTERN.test(decoded)) return decoded;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function replaceTagContent(
+  html: string,
+  pattern: RegExp,
+  replacement: string
+): string {
+  return pattern.test(html) ? html.replace(pattern, replacement) : html;
+}
+
+async function injectSocialMetaTags(
+  rawHtml: string,
+  req: Request,
+  configuredAppUrl: string
+): Promise<string> {
+  const baseUrl =
+    resolveStoreBaseUrl(req, configuredAppUrl) || DEFAULT_SHARED_APP_URL;
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const defaultLogoBanner = `${cleanBase}/og-image.jpg`;
+  const productId = extractProductIdFromUrl(req);
+
+  let pageTitle = 'Expert Store – HTML Tools, APKs & Color Prediction PDFs';
+  let pageDesc =
+    'Explore Expert Store for verified Wingo HTML analyzers, Android APKs, strategy videos, and Color Prediction Analysis PDFs with instant access.';
+  let pageUrl = `${cleanBase}/`;
+  let pageImage = defaultLogoBanner;
+  let pageImageAlt = 'Expert Store Official Logo';
+  let ogType = 'website';
+  let isCustomProductImg = false;
+
+  if (productId) {
+    const productMeta = await fetchProductOgMeta(productId);
+    if (productMeta) {
+      const approxInr =
+        productMeta.pricePkr > 0
+          ? Math.max(1, Math.round(productMeta.pricePkr / 3.25))
+          : 0;
+      const priceLabel = productMeta.isFree
+        ? 'FREE'
+        : `₹${approxInr.toLocaleString('en-IN')} INR`;
+      pageTitle = `${productMeta.title} (${priceLabel}) – Expert Store`;
+      pageDesc = productMeta.description;
+      pageUrl = `${cleanBase}/?p=${encodeURIComponent(productMeta.id)}`;
+      ogType = 'product';
+      pageImageAlt = productMeta.title;
+      if (productMeta.previewImage) {
+        pageImage = /^https?:\/\//i.test(productMeta.previewImage)
+          ? productMeta.previewImage
+          : `${cleanBase}${productMeta.previewImage}`;
+        isCustomProductImg = true;
+      }
+    } else {
+      pageUrl = `${cleanBase}/?p=${encodeURIComponent(productId)}`;
+    }
+  }
+
+  const eTitle = escapeHtml(pageTitle);
+  const eDesc = escapeHtml(pageDesc);
+  const eUrl = escapeHtml(pageUrl);
+  const eImg = escapeHtml(pageImage);
+  const eAlt = escapeHtml(pageImageAlt);
+
+  let html = rawHtml;
+  html = replaceTagContent(html, /<title>[\s\S]*?<\/title>/i, `<title>${eTitle}</title>`);
+  html = replaceTagContent(
+    html,
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="description" content="${eDesc}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${eUrl}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:type" content="${ogType}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:title" content="${eTitle}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:description" content="${eDesc}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:url" content="${eUrl}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:image" content="${eImg}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:image:secure_url" content="${eImg}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:image:alt" content="${eAlt}" />`
+  );
+  if (isCustomProductImg) {
+    html = html.replace(/<meta\s+property="og:image:width"[^>]*>\s*/i, '');
+    html = html.replace(/<meta\s+property="og:image:height"[^>]*>\s*/i, '');
+  }
+  html = replaceTagContent(
+    html,
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:title" content="${eTitle}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:description" content="${eDesc}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:image" content="${eImg}" />`
+  );
+  html = replaceTagContent(
+    html,
+    /<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:image:alt" content="${eAlt}" />`
+  );
+  return html;
+}
 
 interface AlertOrderItem {
   title: string;
@@ -170,7 +457,8 @@ function resolveStoreBaseUrl(req: Request, configuredAppUrl: string): string {
   const isAllowedHost =
     /^localhost(:\d+)?$/i.test(host) ||
     /^127\.0\.0\.1(:\d+)?$/.test(host) ||
-    /^[a-z0-9.-]+\.run\.app$/i.test(host);
+    /^[a-z0-9.-]+\.run\.app$/i.test(host) ||
+    /^[a-z0-9.-]+\.netlify\.app$/i.test(host);
   if (!isAllowedHost) return '';
 
   const forwardedProto = cleanText(req.headers['x-forwarded-proto'], 10)
@@ -533,13 +821,57 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    // Inject dynamic OpenGraph / Twitter preview cards on HTML page requests before Vite serves index.html
+    app.get('/{*splat}', async (req: Request, res: Response, next) => {
+      const accept = String(req.headers.accept || '');
+      const isAssetOrApi =
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/') ||
+        req.path.startsWith('/assets/') ||
+        /\.[a-z0-9]{2,6}$/i.test(req.path);
+      if (isAssetOrApi || (accept && !accept.includes('text/html') && !accept.includes('*/*'))) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const template = fs.readFileSync(indexPath, 'utf8');
+        const injected = await injectSocialMetaTags(
+          template,
+          req,
+          getAlertConfig().appUrl
+        );
+        const transformed = await vite.transformIndexHtml(req.originalUrl, injected);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch {
+        next();
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get('/{*splat}', (_req: Request, res: Response) => {
-        res.sendFile(path.join(distPath, 'index.html'));
+      app.use(
+        express.static(distPath, {
+          index: false,
+          maxAge: '1d',
+        })
+      );
+      app.get('/{*splat}', async (req: Request, res: Response) => {
+        const indexFile = path.join(distPath, 'index.html');
+        try {
+          const template = fs.readFileSync(indexFile, 'utf8');
+          const injected = await injectSocialMetaTags(
+            template,
+            req,
+            getAlertConfig().appUrl
+          );
+          res.status(200).set({ 'Content-Type': 'text/html' }).end(injected);
+        } catch {
+          res.sendFile(indexFile);
+        }
       });
     }
   }

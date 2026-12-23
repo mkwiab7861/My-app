@@ -43,6 +43,7 @@ export interface PersistedNavState {
   searchQuery: string;
   scrollY: number;
   updatedAt: number;
+  fromDirectLink?: boolean;
 }
 
 export interface CheckoutDraft {
@@ -197,20 +198,64 @@ const VALID_CATEGORIES: CategoryFilter[] = [
 export function parseHashNavState(): {
   view?: AppView;
   productId?: string | null;
+  isDirectProductLink?: boolean;
 } {
   try {
+    const result: {
+      view?: AppView;
+      productId?: string | null;
+      isDirectProductLink?: boolean;
+    } = {};
+
+    // 1. Highest priority: explicit query params (?p=<id> or ?product=<id>) from shared product links
+    const search = new URLSearchParams(window.location.search || '');
+    const queryProd = (search.get('p') || search.get('product') || '').trim();
+    if (queryProd) {
+      result.productId = queryProd;
+      result.view = 'detail';
+      result.isDirectProductLink = true;
+      return result;
+    }
+
+    // 2. Explicit path link (/product/<id>)
+    const pathname = window.location.pathname || '';
+    const prodMatch = pathname.match(/^\/product\/([^/]+)\/?$/);
+    if (prodMatch && prodMatch[1]) {
+      let decoded = prodMatch[1];
+      try {
+        decoded = decodeURIComponent(prodMatch[1]);
+      } catch {
+        // keep raw segment if malformed encoding
+      }
+      const cleanId = decoded.trim();
+      if (cleanId) {
+        result.productId = cleanId;
+        result.view = 'detail';
+        result.isDirectProductLink = true;
+        return result;
+      }
+    }
+
+    // 3. Hash navigation (#v=...&p=...)
     const hash = window.location.hash || '';
-    if (!hash.startsWith('#')) return {};
-    const params = new URLSearchParams(hash.slice(1));
-    const v = params.get('v') as AppView | null;
-    const p = params.get('p');
-    const result: { view?: AppView; productId?: string | null } = {};
-    if (v && VALID_VIEWS.includes(v)) {
-      result.view = v;
+    if (hash.startsWith('#')) {
+      const hashParams = new URLSearchParams(hash.slice(1));
+      const v = hashParams.get('v') as AppView | null;
+      const p = hashParams.get('p');
+      if (v && VALID_VIEWS.includes(v)) {
+        result.view = v;
+      }
+      if (p) {
+        const cleanId = p.trim();
+        if (cleanId) {
+          result.productId = cleanId;
+          if (v === 'detail') {
+            result.isDirectProductLink = true;
+          }
+        }
+      }
     }
-    if (p) {
-      result.productId = p;
-    }
+
     return result;
   } catch {
     return {};
@@ -280,9 +325,43 @@ export function loadNavState(): PersistedNavState {
     buyNowProduct: base.buyNowProduct || null,
     activeCategory,
     searchQuery: typeof base.searchQuery === 'string' ? base.searchQuery : '',
-    scrollY: typeof base.scrollY === 'number' && base.scrollY > 0 ? base.scrollY : 0,
+    scrollY:
+      hashState.isDirectProductLink
+        ? 0
+        : typeof base.scrollY === 'number' && base.scrollY > 0
+        ? base.scrollY
+        : 0,
     updatedAt: Date.now(),
+    fromDirectLink: Boolean(hashState.isDirectProductLink),
   };
+}
+
+export async function copyTextReliable(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to textarea fallback
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export function saveNavState(state: Omit<PersistedNavState, 'updatedAt'>): void {
@@ -362,6 +441,29 @@ export function clearCheckoutDraft(): void {
     localStorage.removeItem(KEYS.CHECKOUT_DRAFT);
   } catch {
     // ignore
+  }
+}
+
+const WISHLIST_KEY = 'awe_wishlist_v1';
+
+export function loadWishlistIds(): string[] {
+  try {
+    const raw = localStorage.getItem(WISHLIST_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWishlistIds(ids: string[]): void {
+  try {
+    localStorage.setItem(WISHLIST_KEY, JSON.stringify(Array.from(new Set(ids)).slice(0, 200)));
+  } catch {
+    // ignore storage errors
   }
 }
 

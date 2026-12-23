@@ -7,8 +7,10 @@ import {
   ExternalLink,
   LogOut,
   Package,
+  Search,
   Send,
   ShieldCheck,
+  Tag,
   User,
   Wallet,
 } from 'lucide-react';
@@ -22,6 +24,7 @@ import {
   StoreSettings,
   UserProfile,
 } from '../types/store';
+import { lookupOrderById } from '../services/firestoreStore';
 import { normalizeDownloadUrl } from '../utils/storage';
 import {
   PaymentScreenshotLightbox,
@@ -36,6 +39,7 @@ interface OrdersViewProps {
   isGuest?: boolean;
   onBackToCatalog: () => void;
   onDownloadItem: (item: OrderItem) => void;
+  onOrderFound?: (order: Order) => void;
 }
 
 export function OrdersView({
@@ -45,9 +49,30 @@ export function OrdersView({
   isGuest,
   onBackToCatalog,
   onDownloadItem,
+  onOrderFound,
 }: OrdersViewProps) {
   const [screenshotTarget, setScreenshotTarget] =
     useState<ScreenshotLightboxTarget | null>(null);
+  const [trackInput, setTrackInput] = useState('');
+  const [trackStatus, setTrackStatus] = useState<'idle' | 'loading' | 'not_found' | 'found'>('idle');
+  const [trackError, setTrackError] = useState('');
+
+  const handleTrackOrder = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = trackInput.trim();
+    if (!cleaned) return;
+    setTrackStatus('loading');
+    setTrackError('');
+    const found = await lookupOrderById(cleaned);
+    if (!found) {
+      setTrackStatus('not_found');
+      setTrackError('Order not found. Double-check your full Order ID (e.g. ORD-123456-abcd1234).');
+      return;
+    }
+    setTrackStatus('found');
+    setTrackInput('');
+    onOrderFound?.(found);
+  };
   const telegramBase = (
     storeSettings.supportTelegramSupport ||
     storeSettings.supportTelegram ||
@@ -83,6 +108,47 @@ export function OrdersView({
           </span>
         )}
       </div>
+
+      {/* Track Order by ID */}
+      <form
+        onSubmit={handleTrackOrder}
+        className="mb-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5"
+      >
+        <div className="flex items-center gap-2">
+          <Search className="w-4 h-4 text-violet-700 shrink-0" />
+          <p className="text-xs sm:text-sm font-semibold text-slate-900">
+            Track Order by Order ID
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={trackInput}
+            onChange={(e) => {
+              setTrackInput(e.target.value);
+              if (trackError) setTrackError('');
+            }}
+            placeholder="Paste Order ID (e.g. ORD-123456-abcd1234)"
+            aria-label="Track Order ID"
+            className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs sm:text-sm font-mono"
+          />
+          <button
+            type="submit"
+            disabled={trackStatus === 'loading' || !trackInput.trim()}
+            className="min-h-[42px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold shrink-0"
+          >
+            {trackStatus === 'loading' ? 'Checking...' : 'Track Order'}
+          </button>
+        </div>
+        {trackError && (
+          <p className="text-xs font-medium text-red-600">{trackError}</p>
+        )}
+        {trackStatus === 'found' && (
+          <p className="text-xs font-medium text-emerald-700">
+            Order found and synced to your list below!
+          </p>
+        )}
+      </form>
 
       {orders.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
@@ -158,6 +224,13 @@ export function OrdersView({
                     <span className="font-mono font-semibold text-slate-900 tabular-nums">
                       {order.amountPaid}
                     </span>
+                    {order.couponCode && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                        <Tag className="w-2.5 h-2.5" />
+                        {order.couponCode}
+                        {order.discountInr ? ` (-₹${order.discountInr})` : ''}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-500 block">Transaction ID</span>

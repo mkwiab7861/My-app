@@ -9,6 +9,7 @@
         "avatarUrl": { "type": "string", "maxLength": 500 },
         "liveOfferEnabled": { "type": "boolean" },
         "liveOfferText": { "type": "string", "maxLength": 300 },
+        "activityTickerEnabled": { "type": "boolean" },
         "supportPhone": { "type": "string", "maxLength": 40 },
         "supportTelegram": { "type": "string", "maxLength": 60 },
         "supportTelegramSupport": { "type": "string", "maxLength": 60 },
@@ -124,12 +125,14 @@
         "buyerContact": { "type": "string", "minLength": 1, "maxLength": 120 },
         "buyerEmail": { "type": "string", "maxLength": 160 },
         "buyerUsername": { "type": "string", "maxLength": 40 },
-        "paymentMethod": { "type": "string", "enum": ["NayaPay", "PhonePe", "USDT", "JazzCash", "Easypaisa"] },
+        "paymentMethod": { "type": "string", "enum": ["NayaPay", "PhonePe", "USDT", "Wallet", "JazzCash", "Easypaisa"] },
         "amountPaid": { "type": "string", "minLength": 1, "maxLength": 60 },
         "transactionId": { "type": "string", "minLength": 1, "maxLength": 120 },
         "paymentScreenshotUrl": { "type": "string", "maxLength": 140000, "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$" },
         "totalPkr": { "type": "number" },
         "totalUsdt": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "discountInr": { "type": "number" },
         "items": { "type": "array" },
         "status": { "type": "string", "enum": ["Pending Verification", "Verified / Approved"] },
         "referredByCode": { "type": "string", "maxLength": 40 },
@@ -341,6 +344,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "userName", "type", "status", "direction", "amountInr", "method", "createdAt", "updatedAt"]
+    },
+    "PublicActivity": {
+      "title": "PublicActivity",
+      "description": "Public, non-PII feed of real verified orders and newly listed products (contains no buyer names, emails, or earnings claims).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["verified_order", "new_listing"] },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "format": { "type": "string", "enum": ["HTML", "APK", "VIDEO", "PDF", "TOOL"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "productId", "productTitle", "format", "createdAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Promo / discount code managed strictly by admin; buyers can only verify an exact code they enter.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "percentOff": { "type": "number" },
+        "minOrderInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "percentOff", "minOrderInr", "active", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -411,6 +443,14 @@
     "/wallet_transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransaction" },
       "description": "Unified deposit, withdrawal, referral commission, and admin adjustment ledger."
+    },
+    "/public_activity/{activityId}": {
+      "schema": { "$ref": "#/entities/PublicActivity" },
+      "description": "Public non-PII activity feed populated strictly by admin upon real order approval."
+    },
+    "/coupons/{code}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Discount promo codes; exact get lookup for buyers, full admin management."
     }
   }
 }
