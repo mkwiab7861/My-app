@@ -15,6 +15,7 @@ import {
   Heart,
   Info,
   Link2,
+  PlayCircle,
   Send,
   Share2,
   ShoppingCart,
@@ -28,6 +29,42 @@ import {
   StoreSettings,
 } from '../types/store';
 import { ResilientImage } from './ResilientImage';
+
+type DemoEmbed =
+  | { kind: 'youtube'; src: string }
+  | { kind: 'video'; src: string }
+  | null;
+
+function getDemoVideoEmbed(rawUrl?: string): DemoEmbed {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || !/^https:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.slice(1).split('/')[0];
+      if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` };
+      }
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) {
+        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${vParam}?rel=0` };
+      }
+      const match = parsed.pathname.match(/^\/(shorts|embed)\/([a-zA-Z0-9_-]{6,20})/);
+      if (match?.[2]) {
+        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${match[2]}?rel=0` };
+      }
+    }
+    if (/\.(mp4|webm|m4v)(\?|$)/i.test(parsed.pathname + parsed.search)) {
+      return { kind: 'video', src: parsed.toString() };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 interface ProductDetailViewProps {
   product: Product;
@@ -414,6 +451,15 @@ export function ProductDetailView({
                       Pay via <strong>NayaPay (PKR)</strong>, <strong>PhonePe (INR)</strong> or <strong>USDT</strong> · Instant TID verification
                     </span>
                   </p>
+                  {storeSettings.bundleEnabled &&
+                    (storeSettings.bundleDiscountPercent || 0) > 0 && (
+                      <p className="mt-1.5 text-xs font-semibold text-teal-700 flex items-center gap-1.5">
+                        <BadgePercent className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Bundle Deal: Buy {Math.max(2, storeSettings.bundleMinItems || 2)}+ paid items together &amp; save {storeSettings.bundleDiscountPercent}% OFF automatically
+                        </span>
+                      </p>
+                    )}
                 </div>
               )}
             </div>
@@ -516,11 +562,55 @@ export function ProductDetailView({
             </div>
           </div>
 
-          {/* Share Product Link Card (Netlify Ready) */}
+          {/* Optional Demo Video Preview */}
+          {(() => {
+            const demoEmbed = getDemoVideoEmbed(product.demoVideoUrl);
+            if (!demoEmbed) return null;
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-slate-900 text-cyan-300 flex items-center justify-center shrink-0">
+                    <PlayCircle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display font-semibold text-sm text-slate-900">
+                      Demo Video Preview
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Quick preview before downloading or purchasing
+                    </p>
+                  </div>
+                </div>
+                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-200">
+                  {demoEmbed.kind === 'youtube' ? (
+                    <iframe
+                      src={demoEmbed.src}
+                      title={`${product.title} demo video`}
+                      loading="lazy"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="w-full h-full border-0"
+                    />
+                  ) : (
+                    <video
+                      src={demoEmbed.src}
+                      controls
+                      preload="metadata"
+                      playsInline
+                      className="w-full h-full object-contain bg-slate-950"
+                    />
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Share Product Link Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
                   <Link2 className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
@@ -528,7 +618,7 @@ export function ProductDetailView({
                     Share Product Link
                   </h2>
                   <p className="text-[11px] text-slate-500 truncate">
-                    Direct Netlify link for this product
+                    Direct share link for this product
                   </p>
                 </div>
               </div>

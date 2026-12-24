@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  BadgePercent,
   Check,
   CheckCircle2,
   Copy,
@@ -25,6 +26,7 @@ import {
   OrderItem,
   PaymentMethod,
   PaymentSettings,
+  StoreSettings,
   UserProfile,
 } from '../types/store';
 import { loadCheckoutDraft, saveCheckoutDraft } from '../utils/storage';
@@ -34,6 +36,7 @@ import { PaymentScreenshotUploader } from './PaymentScreenshotProof';
 interface CheckoutViewProps {
   items: OrderItem[];
   paymentSettings: PaymentSettings;
+  storeSettings?: StoreSettings;
   user: UserProfile | null;
   walletBalanceInr?: number;
   submitting: boolean;
@@ -62,6 +65,7 @@ interface CheckoutViewProps {
 export function CheckoutView({
   items,
   paymentSettings,
+  storeSettings,
   user,
   walletBalanceInr = 0,
   submitting,
@@ -91,12 +95,33 @@ export function CheckoutView({
   const [couponStatus, setCouponStatus] = useState<'idle' | 'checking' | 'error'>('idle');
   const [couponError, setCouponError] = useState('');
 
-  const discountFactor =
-    appliedCoupon && appliedCoupon.active && baseTotalInr >= appliedCoupon.minOrderInr
-      ? appliedCoupon.percentOff / 100
+  const paidQty = items.reduce((s, i) => s + (i.pricePkr > 0 ? i.quantity : 0), 0);
+  const bundleEnabled = Boolean(storeSettings?.bundleEnabled);
+  const bundleMin = Math.max(2, storeSettings?.bundleMinItems || 2);
+  const bundlePct = Math.min(90, Math.max(0, storeSettings?.bundleDiscountPercent || 0));
+  const bundleEligible = bundleEnabled && bundlePct > 0 && paidQty >= bundleMin;
+  const bundleRemaining =
+    bundleEnabled && bundlePct > 0 && paidQty > 0 && paidQty < bundleMin
+      ? bundleMin - paidQty
       : 0;
+  const couponPercent =
+    appliedCoupon && appliedCoupon.active && baseTotalInr >= appliedCoupon.minOrderInr
+      ? appliedCoupon.percentOff
+      : 0;
+  const activeBundlePercent = bundleEligible ? bundlePct : 0;
+  const bestPercent = Math.max(couponPercent, activeBundlePercent);
+  const activeDiscountType: 'bundle' | 'coupon' | 'none' =
+    bestPercent <= 0
+      ? 'none'
+      : activeBundlePercent >= couponPercent
+      ? 'bundle'
+      : 'coupon';
+
+  const discountFactor = bestPercent / 100;
   const discountInr =
-    discountFactor > 0 ? Math.min(baseTotalInr - 1, Math.round(baseTotalInr * discountFactor)) : 0;
+    discountFactor > 0
+      ? Math.min(Math.max(0, baseTotalInr - 1), Math.round(baseTotalInr * discountFactor))
+      : 0;
   const totalInr = Math.max(1, baseTotalInr - discountInr);
   const totalPkr =
     discountFactor > 0 ? Math.max(1, Math.round(baseTotalPkr * (1 - discountFactor))) : baseTotalPkr;
@@ -261,8 +286,13 @@ export function CheckoutView({
       paymentScreenshotUrl: isWallet ? undefined : paymentScreenshotUrl || undefined,
       totalPkr,
       totalUsdt,
-      couponCode: appliedCoupon && discountInr > 0 ? appliedCoupon.code : undefined,
-      discountInr: appliedCoupon && discountInr > 0 ? discountInr : undefined,
+      couponCode:
+        activeDiscountType === 'coupon' && appliedCoupon && discountInr > 0
+          ? appliedCoupon.code
+          : activeDiscountType === 'bundle' && discountInr > 0
+          ? `BUNDLE${activeBundlePercent}`
+          : undefined,
+      discountInr: discountInr > 0 ? discountInr : undefined,
       items,
       referredByCode: attributedRef?.code,
       referredByUserId: attributedRef?.referrerUserId,
@@ -836,13 +866,41 @@ export function CheckoutView({
             ))}
           </div>
 
+          {/* Combo / Bundle Deal Status */}
+          {activeDiscountType === 'bundle' && discountInr > 0 && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
+                <BadgePercent className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Bundle Deal ({activeBundlePercent}% OFF)
+                  {couponPercent > 0 && appliedCoupon
+                    ? ` · Better than ${appliedCoupon.code}`
+                    : ''}
+                </span>
+              </span>
+              <span className="font-mono font-bold tabular-nums shrink-0">
+                -₹{discountInr.toLocaleString('en-IN')}
+              </span>
+            </div>
+          )}
+          {bundleRemaining > 0 && (
+            <div className="rounded-xl bg-teal-50 border border-teal-200 px-3 py-2 text-xs text-teal-800 flex items-center gap-1.5">
+              <BadgePercent className="w-3.5 h-3.5 shrink-0 text-teal-600" />
+              <span>
+                Add <strong>{bundleRemaining}</strong> more paid{' '}
+                {bundleRemaining === 1 ? 'item' : 'items'} to unlock{' '}
+                <strong>{bundlePct}% OFF</strong> automatically.
+              </span>
+            </div>
+          )}
+
           {/* Promo / Coupon Code Input */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <Tag className="w-3.5 h-3.5 text-violet-700" />
+              <Tag className="w-3.5 h-3.5 text-teal-700" />
               <span>Promo / Discount Code</span>
             </label>
-            {appliedCoupon && discountInr > 0 ? (
+            {activeDiscountType === 'coupon' && appliedCoupon && discountInr > 0 ? (
               <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs">
                 <div className="min-w-0">
                   <span className="font-mono font-bold text-emerald-800">
@@ -876,7 +934,7 @@ export function CheckoutView({
                     if (couponError) setCouponError('');
                   }}
                   placeholder="Enter code (e.g. OFF20)"
-                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono uppercase"
+                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-teal-600 focus:outline-none text-xs font-mono uppercase"
                 />
                 <button
                   type="button"

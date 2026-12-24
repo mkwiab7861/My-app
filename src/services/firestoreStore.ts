@@ -346,6 +346,18 @@ export function subscribePublicStore(
           avatarUrl: String(d.avatarUrl ?? DEFAULT_STORE_SETTINGS.avatarUrl),
           liveOfferEnabled: Boolean(d.liveOfferEnabled),
           liveOfferText: String(d.liveOfferText ?? ''),
+          liveOfferEndsAt:
+            typeof d.liveOfferEndsAt === 'string' ? d.liveOfferEndsAt : '',
+          bundleEnabled: Boolean(d.bundleEnabled),
+          bundleMinItems:
+            typeof d.bundleMinItems === 'number' && d.bundleMinItems >= 2
+              ? Math.min(20, Math.round(d.bundleMinItems))
+              : 2,
+          bundleDiscountPercent:
+            typeof d.bundleDiscountPercent === 'number' &&
+            d.bundleDiscountPercent >= 0
+              ? Math.min(90, d.bundleDiscountPercent)
+              : 15,
           activityTickerEnabled:
             typeof d.activityTickerEnabled === 'boolean'
               ? d.activityTickerEnabled
@@ -483,6 +495,10 @@ export function subscribePublicStore(
           downloadUrl: Boolean(d.isFree)
             ? String(d.freeDownloadUrl || '')
             : '',
+          demoVideoUrl:
+            typeof d.demoVideoUrl === 'string' && d.demoVideoUrl.trim()
+              ? d.demoVideoUrl.trim()
+              : undefined,
           createdAt: timestampToIso(d.createdAt),
         };
       });
@@ -1162,6 +1178,16 @@ export async function saveStoreSettingsToFirestore(
       avatarUrl: clampStr(settings.avatarUrl, 500),
       liveOfferEnabled: Boolean(settings.liveOfferEnabled),
       liveOfferText: clampStr(settings.liveOfferText, 300),
+      liveOfferEndsAt: clampStr(settings.liveOfferEndsAt, 40),
+      bundleEnabled: Boolean(settings.bundleEnabled),
+      bundleMinItems: Math.min(
+        20,
+        Math.max(2, Math.round(Number(settings.bundleMinItems) || 2))
+      ),
+      bundleDiscountPercent: Math.min(
+        90,
+        Math.max(0, Math.round(Number(settings.bundleDiscountPercent) || 0))
+      ),
       activityTickerEnabled:
         typeof settings.activityTickerEnabled === 'boolean'
           ? settings.activityTickerEnabled
@@ -1284,6 +1310,10 @@ export async function saveProductToFirestore(
     if (product.bonusNote) {
       payload.bonusNote = clampStr(product.bonusNote, 500);
     }
+    const rawDemoVideo = clampStr(product.demoVideoUrl, 500);
+    if (rawDemoVideo && /^https:\/\//i.test(rawDemoVideo)) {
+      payload.demoVideoUrl = rawDemoVideo;
+    }
 
     batch.set(prodRef, payload);
     batch.set(delivRef, {
@@ -1338,6 +1368,16 @@ export async function clearAllProductsFromFirestore(
         avatarUrl: clampStr(storeSettings.avatarUrl, 500),
         liveOfferEnabled: Boolean(storeSettings.liveOfferEnabled),
         liveOfferText: clampStr(storeSettings.liveOfferText, 300),
+        liveOfferEndsAt: clampStr(storeSettings.liveOfferEndsAt, 40),
+        bundleEnabled: Boolean(storeSettings.bundleEnabled),
+        bundleMinItems: Math.min(
+          20,
+          Math.max(2, Math.round(Number(storeSettings.bundleMinItems) || 2))
+        ),
+        bundleDiscountPercent: Math.min(
+          90,
+          Math.max(0, Math.round(Number(storeSettings.bundleDiscountPercent) || 0))
+        ),
         activityTickerEnabled:
           typeof storeSettings.activityTickerEnabled === 'boolean'
             ? storeSettings.activityTickerEnabled
@@ -1812,6 +1852,16 @@ export async function seedDefaultStoreToFirestore(
       avatarUrl: clampStr(storeSettings.avatarUrl, 500),
       liveOfferEnabled: Boolean(storeSettings.liveOfferEnabled),
       liveOfferText: clampStr(storeSettings.liveOfferText, 300),
+      liveOfferEndsAt: clampStr(storeSettings.liveOfferEndsAt, 40),
+      bundleEnabled: Boolean(storeSettings.bundleEnabled),
+      bundleMinItems: Math.min(
+        20,
+        Math.max(2, Math.round(Number(storeSettings.bundleMinItems) || 2))
+      ),
+      bundleDiscountPercent: Math.min(
+        90,
+        Math.max(0, Math.round(Number(storeSettings.bundleDiscountPercent) || 0))
+      ),
       activityTickerEnabled:
         typeof storeSettings.activityTickerEnabled === 'boolean'
           ? storeSettings.activityTickerEnabled
@@ -1901,6 +1951,10 @@ export async function seedDefaultStoreToFirestore(
       }
       if (product.bonusNote) {
         docData.bonusNote = clampStr(product.bonusNote, 500);
+      }
+      const rawSeedDemo = clampStr(product.demoVideoUrl, 500);
+      if (rawSeedDemo && /^https:\/\//i.test(rawSeedDemo)) {
+        docData.demoVideoUrl = rawSeedDemo;
       }
 
       batch.set(doc(db, 'products', product.id), docData);

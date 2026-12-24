@@ -47,13 +47,18 @@ service cloud.firestore {
     function isValidStoreSettings(data) {
       return data.keys().hasAll(['storeName', 'liveOfferEnabled', 'liveOfferText', 'updatedAt']) &&
         data.keys().hasOnly([
-          'storeName', 'avatarUrl', 'liveOfferEnabled', 'liveOfferText', 'activityTickerEnabled',
+          'storeName', 'avatarUrl', 'liveOfferEnabled', 'liveOfferText', 'liveOfferEndsAt',
+          'bundleEnabled', 'bundleMinItems', 'bundleDiscountPercent', 'activityTickerEnabled',
           'supportPhone', 'supportWhatsApp', 'supportTelegram', 'supportTelegramSupport', 'updatedAt'
         ]) &&
         data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100 &&
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
         data.liveOfferEnabled is bool &&
         data.liveOfferText is string && data.liveOfferText.size() <= 300 &&
+        (!('liveOfferEndsAt' in data) || (data.liveOfferEndsAt is string && data.liveOfferEndsAt.size() <= 40)) &&
+        (!('bundleEnabled' in data) || data.bundleEnabled is bool) &&
+        (!('bundleMinItems' in data) || (data.bundleMinItems is int && data.bundleMinItems >= 2 && data.bundleMinItems <= 20)) &&
+        (!('bundleDiscountPercent' in data) || (data.bundleDiscountPercent is number && data.bundleDiscountPercent >= 0 && data.bundleDiscountPercent <= 90)) &&
         (!('activityTickerEnabled' in data) || data.activityTickerEnabled is bool) &&
         (!('supportPhone' in data) || (data.supportPhone is string && data.supportPhone.size() <= 40)) &&
         (!('supportWhatsApp' in data) || (data.supportWhatsApp is string && data.supportWhatsApp.size() <= 40)) &&
@@ -97,7 +102,7 @@ service cloud.firestore {
           'subtitle', 'description', 'isFree', 'pricePkr', 'originalPricePkr',
           'priceUsdt', 'discountBadge', 'offerTag', 'deliveryNote',
           'noteBox', 'bonusNote', 'previewImage', 'thumbnails',
-          'freeDownloadUrl', 'createdAt', 'updatedAt'
+          'freeDownloadUrl', 'demoVideoUrl', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.brandPrefix is string && data.brandPrefix.size() >= 1 && data.brandPrefix.size() <= 20 &&
@@ -123,6 +128,7 @@ service cloud.firestore {
         (data.thumbnails.size() < 3 || (data.thumbnails[2] is string && data.thumbnails[2].size() <= 80000)) &&
         (!('freeDownloadUrl' in data) || (data.freeDownloadUrl is string && data.freeDownloadUrl.size() <= 1000)) &&
         (data.isFree == true || !('freeDownloadUrl' in data) || data.freeDownloadUrl == '') &&
+        (!('demoVideoUrl' in data) || (data.demoVideoUrl is string && data.demoVideoUrl.size() <= 500 && (data.demoVideoUrl == '' || data.demoVideoUrl.matches('^https://.*')))) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }

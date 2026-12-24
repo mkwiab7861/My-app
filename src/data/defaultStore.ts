@@ -6,6 +6,10 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   liveOfferEnabled: true,
   liveOfferText:
     'Color Prediction ke har kism ke PDF, HTML Hack Files, Trick Videos aur bahut kuch — sab kuch aapko yahan milega!',
+  liveOfferEndsAt: '',
+  bundleEnabled: false,
+  bundleMinItems: 2,
+  bundleDiscountPercent: 15,
   activityTickerEnabled: true,
   supportPhone: '',
   supportTelegram: '@AsifWingoExpert',

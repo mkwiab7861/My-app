@@ -162,6 +162,7 @@ export interface Product {
   previewImage: string;
   thumbnails: string[];
   downloadUrl: string;
+  demoVideoUrl?: string;
   createdAt: string;
 }
 
@@ -170,6 +171,10 @@ export interface StoreSettings {
   avatarUrl: string;
   liveOfferEnabled: boolean;
   liveOfferText: string;
+  liveOfferEndsAt?: string;
+  bundleEnabled?: boolean;
+  bundleMinItems?: number;
+  bundleDiscountPercent?: number;
   activityTickerEnabled?: boolean;
   supportPhone: string;
   supportTelegram: string;

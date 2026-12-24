@@ -22,8 +22,10 @@ import {
   ShoppingCart,
   Tag,
   Trash2,
+  TrendingUp,
   Upload,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -146,8 +148,25 @@ const EMPTY_PRODUCT: Product = {
     PRESET_IMAGES[4].url,
   ],
   downloadUrl: '',
+  demoVideoUrl: '',
   createdAt: '',
 };
+
+function isoToLocalDatetimeInput(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function csvSafeCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
 
 export function AdminPanel({
   storeSettings,
@@ -509,6 +528,7 @@ export function AdminPanel({
       discountBadge: editingProduct.isFree
         ? 'FREE'
         : editingProduct.discountBadge?.trim() || undefined,
+      demoVideoUrl: editingProduct.demoVideoUrl?.trim() || undefined,
       thumbnails: cleanSlides.length > 0 ? cleanSlides : [slide1],
     };
 
@@ -934,6 +954,185 @@ export function AdminPanel({
               </p>
             </div>
           )}
+          {/* Compact Sales Report & CSV Export */}
+          {orders.length > 0 &&
+            (() => {
+              const rate = paymentSettings.pkrPerInrRate;
+              const now = new Date();
+              const todayStart = new Date(
+                now.getFullYear(),
+                now.getMonth(),
+                now.getDate()
+              ).getTime();
+              const weekStart = todayStart - 6 * 86400000;
+              const verified = orders.filter(
+                (o) => o.status === 'Verified / Approved'
+              );
+              let todayInr = 0;
+              let weekInr = 0;
+              let totalInr = 0;
+              let totalPkr = 0;
+              const productTallies = new Map<
+                string,
+                { title: string; count: number; revInr: number }
+              >();
+              for (const o of verified) {
+                const oInr = convertPkrToInr(o.totalPkr, rate);
+                const t = new Date(o.createdAt).getTime();
+                totalInr += oInr;
+                totalPkr += Number(o.totalPkr) || 0;
+                if (t >= todayStart) todayInr += oInr;
+                if (t >= weekStart) weekInr += oInr;
+                for (const item of o.items) {
+                  const key = item.productId || item.title;
+                  const prev = productTallies.get(key) || {
+                    title: item.title,
+                    count: 0,
+                    revInr: 0,
+                  };
+                  prev.count += item.quantity || 1;
+                  prev.revInr += convertPkrToInr(
+                    item.pricePkr * (item.quantity || 1),
+                    rate
+                  );
+                  productTallies.set(key, prev);
+                }
+              }
+              const topProducts = Array.from(productTallies.values())
+                .sort((a, b) => b.count - a.count || b.revInr - a.revInr)
+                .slice(0, 3);
+
+              const handleExportOrdersCsv = () => {
+                const headers = [
+                  'Order ID',
+                  'Date',
+                  'Status',
+                  'Buyer Name',
+                  'Telegram / Contact',
+                  'Email',
+                  'Payment Method',
+                  'Amount Paid',
+                  'TID',
+                  'Discount Code',
+                  'Discount INR',
+                  'Total INR',
+                  'Total PKR',
+                  'Total USDT',
+                  'Items',
+                  'Referred By',
+                ];
+                const rows = orders.map((o) => [
+                  o.id,
+                  o.createdAt,
+                  o.status,
+                  o.buyerName,
+                  o.buyerContact,
+                  o.buyerEmail || '',
+                  o.paymentMethod,
+                  o.amountPaid,
+                  o.transactionId,
+                  o.couponCode || '',
+                  o.discountInr || 0,
+                  convertPkrToInr(o.totalPkr, rate),
+                  Math.round(o.totalPkr || 0),
+                  o.totalUsdt || 0,
+                  o.items.map((it) => `${it.title} x${it.quantity}`).join('; '),
+                  o.referredByCode || '',
+                ]);
+                const csv = [headers, ...rows]
+                  .map((r) => r.map(csvSafeCell).join(','))
+                  .join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `expert-store-orders-${new Date()
+                  .toISOString()
+                  .slice(0, 10)}.csv`;
+                link.click();
+                URL.revokeObjectURL(url);
+                onNotify('Orders exported as CSV.');
+              };
+
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-slate-900 text-cyan-300 flex items-center justify-center shrink-0">
+                        <TrendingUp className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="font-display font-bold text-sm text-slate-900">
+                          Sales Report ({verified.length} Verified)
+                        </h3>
+                        <p className="text-[11px] text-slate-500">
+                          Real verified revenue · ₹{totalInr.toLocaleString('en-IN')} INR (≈ Rs {Math.round(totalPkr).toLocaleString('en-PK')} PKR)
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleExportOrdersCsv}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export Orders CSV</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                        Today
+                      </p>
+                      <p className="font-display font-extrabold text-base sm:text-lg text-emerald-950 tabular-nums">
+                        ₹{todayInr.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-teal-50/70 border border-teal-200/80 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-teal-700">
+                        Last 7 Days
+                      </p>
+                      <p className="font-display font-extrabold text-base sm:text-lg text-teal-950 tabular-nums">
+                        ₹{weekInr.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                        All Verified
+                      </p>
+                      <p className="font-display font-extrabold text-base sm:text-lg text-slate-900 tabular-nums">
+                        ₹{totalInr.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                  </div>
+
+                  {topProducts.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100">
+                      <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                        Top Selling Products
+                      </p>
+                      <div className="space-y-1">
+                        {topProducts.map((tp, idx) => (
+                          <div
+                            key={`${tp.title}-${idx}`}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="truncate text-slate-800 font-medium">
+                              {idx + 1}. {tp.title}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-600 tabular-nums shrink-0">
+                              {tp.count} sold · ₹{tp.revInr.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
           {orders.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
               No customer orders submitted yet. Orders from Checkout will appear here live for TID verification.
@@ -1647,6 +1846,28 @@ export function AdminPanel({
                 />
               </div>
 
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
+                  <Video className="w-3.5 h-3.5 text-teal-700" />
+                  <span>Demo Video Preview URL (Optional — shown publicly on product page)</span>
+                </label>
+                <input
+                  type="url"
+                  value={editingProduct.demoVideoUrl || ''}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      demoVideoUrl: e.target.value,
+                    })
+                  }
+                  placeholder="https://youtu.be/... or https://example.com/demo.mp4"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-teal-600 focus:outline-none text-sm font-mono"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Supports YouTube (watch / youtu.be / Shorts) or direct HTTPS .mp4 / .webm preview links.
+                </p>
+              </div>
+
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2143,6 +2364,40 @@ export function AdminPanel({
               className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white focus:border-violet-600 focus:outline-none text-sm"
             />
 
+            <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Flash Sale Countdown End Time (Optional)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="datetime-local"
+                  value={isoToLocalDatetimeInput(storeDraft.liveOfferEndsAt)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setStoreDraft({
+                      ...storeDraft,
+                      liveOfferEndsAt: val ? new Date(val).toISOString() : '',
+                    });
+                  }}
+                  className="flex-1 min-w-[200px] min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white focus:border-teal-600 focus:outline-none text-xs font-mono"
+                />
+                {storeDraft.liveOfferEndsAt && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStoreDraft({ ...storeDraft, liveOfferEndsAt: '' })
+                    }
+                    className="min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                  >
+                    Clear Timer
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                When set to a future date &amp; time, a live ticking countdown appears inside the black Live Offer bar and hides automatically once expired.
+              </p>
+            </div>
+
             <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -2159,6 +2414,74 @@ export function AdminPanel({
                 Show Top Activity Bar (New Listings &amp; Verified Orders)
               </span>
             </label>
+          </div>
+
+          {/* Combo / Bundle Offer Settings */}
+          <div className="rounded-xl bg-teal-50/50 border border-teal-200/80 p-4 space-y-3">
+            <label className="inline-flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(storeDraft.bundleEnabled)}
+                onChange={(e) =>
+                  setStoreDraft({
+                    ...storeDraft,
+                    bundleEnabled: e.target.checked,
+                  })
+                }
+                className="w-4 h-4 accent-teal-700 rounded"
+              />
+              <span className="text-sm font-semibold text-slate-900">
+                Enable Combo / Bundle Discount (Buy More, Save More)
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Minimum Paid Items (2–20)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  value={storeDraft.bundleMinItems ?? 2}
+                  onChange={(e) =>
+                    setStoreDraft({
+                      ...storeDraft,
+                      bundleMinItems: Math.min(
+                        20,
+                        Math.max(2, Math.round(Number(e.target.value) || 2))
+                      ),
+                    })
+                  }
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white focus:border-teal-600 focus:outline-none text-sm font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Bundle Discount % (1–90)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={storeDraft.bundleDiscountPercent ?? 15}
+                  onChange={(e) =>
+                    setStoreDraft({
+                      ...storeDraft,
+                      bundleDiscountPercent: Math.min(
+                        90,
+                        Math.max(0, Math.round(Number(e.target.value) || 0))
+                      ),
+                    })
+                  }
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white focus:border-teal-600 focus:outline-none text-sm font-mono tabular-nums"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-teal-800">
+              Applies automatically in Cart &amp; Checkout when a buyer orders the minimum paid items together. If they also enter a promo code, the store automatically gives whichever single discount saves more.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

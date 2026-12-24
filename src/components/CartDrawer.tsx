@@ -1,6 +1,12 @@
 import { useEffect } from 'react';
-import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { CartItem, convertPkrToInr, formatProductTypeLabel, Product } from '../types/store';
+import { ArrowRight, BadgePercent, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import {
+  CartItem,
+  convertPkrToInr,
+  formatProductTypeLabel,
+  Product,
+  StoreSettings,
+} from '../types/store';
 import { ResilientImage } from './ResilientImage';
 
 interface CartDrawerProps {
@@ -8,6 +14,7 @@ interface CartDrawerProps {
   cart: CartItem[];
   products: Product[];
   pkrPerInrRate?: number;
+  storeSettings?: StoreSettings;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
@@ -19,6 +26,7 @@ export function CartDrawer({
   cart,
   products,
   pkrPerInrRate,
+  storeSettings,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -42,14 +50,41 @@ export function CartDrawer({
     })
     .filter((entry): entry is { productId: string; quantity: number; product: Product } => Boolean(entry));
 
-  const totalPkr = resolvedItems.reduce(
+  const baseTotalPkr = resolvedItems.reduce(
     (sum, item) => sum + item.product.pricePkr * item.quantity,
     0
   );
-  const totalUsdt = resolvedItems.reduce(
+  const baseTotalUsdt = resolvedItems.reduce(
     (sum, item) => sum + item.product.priceUsdt * item.quantity,
     0
   );
+  const paidQty = resolvedItems.reduce(
+    (sum, item) =>
+      sum + (!item.product.isFree && item.product.pricePkr > 0 ? item.quantity : 0),
+    0
+  );
+  const bundleEnabled = Boolean(storeSettings?.bundleEnabled);
+  const bundleMin = Math.max(2, storeSettings?.bundleMinItems || 2);
+  const bundlePct = Math.min(90, Math.max(0, storeSettings?.bundleDiscountPercent || 0));
+  const bundleActive = bundleEnabled && bundlePct > 0 && paidQty >= bundleMin;
+  const bundleRemaining = bundleEnabled && bundlePct > 0 && paidQty > 0 && paidQty < bundleMin
+    ? bundleMin - paidQty
+    : 0;
+  const discountFactor = bundleActive ? bundlePct / 100 : 0;
+  const baseTotalInr = convertPkrToInr(baseTotalPkr, pkrPerInrRate);
+  const bundleDiscountInr =
+    discountFactor > 0
+      ? Math.min(Math.max(0, baseTotalInr - 1), Math.round(baseTotalInr * discountFactor))
+      : 0;
+  const totalInr = Math.max(0, baseTotalInr - bundleDiscountInr);
+  const totalPkr =
+    discountFactor > 0
+      ? Math.max(1, Math.round(baseTotalPkr * (1 - discountFactor)))
+      : baseTotalPkr;
+  const totalUsdt =
+    discountFactor > 0
+      ? Math.max(0.01, Math.round(baseTotalUsdt * (1 - discountFactor) * 100) / 100)
+      : baseTotalUsdt;
 
   return (
     <div
@@ -171,14 +206,41 @@ export function CartDrawer({
 
         {resolvedItems.length > 0 && (
           <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-3">
+            {bundleActive && bundleDiscountInr > 0 && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <BadgePercent className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bundle Deal ({bundlePct}% OFF)</span>
+                </span>
+                <span className="font-mono font-bold tabular-nums">
+                  -₹{bundleDiscountInr.toLocaleString('en-IN')}
+                </span>
+              </div>
+            )}
+            {bundleRemaining > 0 && (
+              <div className="rounded-xl bg-teal-50 border border-teal-200 px-3 py-2 text-xs text-teal-800 flex items-center gap-1.5">
+                <BadgePercent className="w-3.5 h-3.5 shrink-0 text-teal-600" />
+                <span>
+                  Add <strong>{bundleRemaining}</strong> more paid{' '}
+                  {bundleRemaining === 1 ? 'item' : 'items'} for{' '}
+                  <strong>{bundlePct}% OFF</strong> bundle!
+                </span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600 font-medium">Total Payable</span>
               <div className="text-right tabular-nums">
+                {bundleDiscountInr > 0 && (
+                  <p className="text-[11px] font-mono text-slate-400 line-through">
+                    ₹{baseTotalInr.toLocaleString('en-IN')} INR
+                  </p>
+                )}
                 <p className="font-display font-bold text-lg text-slate-900">
-                  ₹{convertPkrToInr(totalPkr, pkrPerInrRate).toLocaleString('en-IN')} INR
+                  ₹{totalInr.toLocaleString('en-IN')} INR
                 </p>
                 <p className="text-[11px] font-mono text-slate-500">
-                  ≈ Rs {Math.round(totalPkr).toLocaleString('en-PK')} PKR · <span className="text-violet-700">${totalUsdt.toFixed(2)} USDT</span>
+                  ≈ Rs {Math.round(totalPkr).toLocaleString('en-PK')} PKR · <span className="text-teal-700">${totalUsdt.toFixed(2)} USDT</span>
                 </p>
               </div>
             </div>
@@ -186,7 +248,7 @@ export function CartDrawer({
             <button
               type="button"
               onClick={onCheckout}
-              className="w-full min-h-[48px] px-5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm"
+              className="btn-3d-teal w-full min-h-[48px] px-5 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
             >
               <span>Proceed to Checkout</span>
               <ArrowRight className="w-4 h-4" />

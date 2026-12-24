@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { AuthModal, PasscodeModal } from './components/AuthAndPasscodeModals';
+import { FAQSection } from './components/FAQSection';
+import { FlashCountdown } from './components/FlashCountdown';
 import { ProductCard } from './components/ProductCard';
 import { RealActivityTicker } from './components/RealActivityTicker';
 import { TopBarAndDrawer } from './components/TopBarAndDrawer';
@@ -1738,6 +1740,7 @@ export default function App() {
                         : storeSettings.liveOfferText}
                     </p>
                   </div>
+                  <FlashCountdown endsAt={storeSettings.liveOfferEndsAt} />
                 </div>
               )}
 
@@ -1881,6 +1884,14 @@ export default function App() {
                 ))}
               </div>
             )}
+
+            <FAQSection
+              storeSettings={storeSettings}
+              onOpenSupport={() => {
+                setSupportInitialOrderId(null);
+                setSupportModalOpen(true);
+              }}
+            />
           </div>
         )}
 
@@ -1927,6 +1938,7 @@ export default function App() {
               <CheckoutView
                 items={checkoutItems}
                 paymentSettings={paymentSettings}
+                storeSettings={storeSettings}
                 user={user}
                 walletBalanceInr={walletSummary.balanceInr}
                 submitting={submittingOrder}
@@ -2106,10 +2118,24 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                navigateTo('catalog');
+                window.setTimeout(() => {
+                  document
+                    .getElementById('store-faq')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              FAQ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setSupportInitialOrderId(null);
                 setSupportModalOpen(true);
               }}
-              className="font-semibold text-violet-700 hover:text-violet-900 transition-colors"
+              className="font-semibold text-teal-700 hover:text-teal-900 transition-colors"
             >
               Customer Support
             </button>
@@ -2125,6 +2151,7 @@ export default function App() {
             cart={cart}
             products={products}
             pkrPerInrRate={paymentSettings.pkrPerInrRate}
+            storeSettings={storeSettings}
             onClose={() => setCartOpen(false)}
             onUpdateQty={handleUpdateCartQty}
             onRemoveItem={handleRemoveCartItem}
