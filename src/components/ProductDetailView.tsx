@@ -10,11 +10,14 @@ import {
   Copy,
   CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Headphones,
   Heart,
+  Image as ImageIcon,
   Info,
   Link2,
+  Play,
   PlayCircle,
   Send,
   Share2,
@@ -28,43 +31,8 @@ import {
   Product,
   StoreSettings,
 } from '../types/store';
+import { resolveDemoVideo } from '../utils/demoVideo';
 import { ResilientImage } from './ResilientImage';
-
-type DemoEmbed =
-  | { kind: 'youtube'; src: string }
-  | { kind: 'video'; src: string }
-  | null;
-
-function getDemoVideoEmbed(rawUrl?: string): DemoEmbed {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed || !/^https:\/\//i.test(trimmed)) return null;
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    if (host === 'youtu.be') {
-      const id = parsed.pathname.slice(1).split('/')[0];
-      if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
-        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` };
-      }
-    }
-    if (host === 'youtube.com' || host === 'm.youtube.com') {
-      const vParam = parsed.searchParams.get('v');
-      if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) {
-        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${vParam}?rel=0` };
-      }
-      const match = parsed.pathname.match(/^\/(shorts|embed)\/([a-zA-Z0-9_-]{6,20})/);
-      if (match?.[2]) {
-        return { kind: 'youtube', src: `https://www.youtube-nocookie.com/embed/${match[2]}?rel=0` };
-      }
-    }
-    if (/\.(mp4|webm|m4v)(\?|$)/i.test(parsed.pathname + parsed.search)) {
-      return { kind: 'video', src: parsed.toString() };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 interface ProductDetailViewProps {
   product: Product;
@@ -124,6 +92,11 @@ export function ProductDetailView({
     return unique.length > 0 ? unique.slice(0, 3) : [''];
   }, [product.previewImage, product.thumbnails]);
 
+  const demoVideo = useMemo(
+    () => resolveDemoVideo(product.demoVideoUrl),
+    [product.demoVideoUrl]
+  );
+  const [mediaMode, setMediaMode] = useState<'photos' | 'video'>('photos');
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [slideRatios, setSlideRatios] = useState<
     Record<number, 'portrait' | 'square' | 'landscape'>
@@ -133,6 +106,7 @@ export function ProductDetailView({
   useEffect(() => {
     setActiveSlideIdx(0);
     setSlideRatios({});
+    setMediaMode('photos');
   }, [product.id, product.previewImage]);
 
   const safeIdx = activeSlideIdx < slides.length ? activeSlideIdx : 0;
@@ -221,120 +195,225 @@ export function ProductDetailView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-6 lg:gap-8 items-start">
         {/* Left: Compact Preview on Mobile so Pay Button Stays Above the Fold */}
         <div className="lg:col-span-6 space-y-2.5 sm:space-y-3">
-          <div className="bg-white rounded-2xl border border-slate-200 p-2 sm:p-3 shadow-xs">
-            <div
-              onTouchStart={handleTouchStart}
-              onTouchEnd={handleTouchEnd}
-              className={`relative w-full h-[200px] sm:h-[260px] lg:h-auto rounded-xl overflow-hidden bg-slate-900/5 transition-[aspect-ratio] duration-300 ${desktopAspectClass}`}
-            >
-              {slides.map((src, idx) => {
-                const isCurrent = idx === safeIdx;
-                const isPrev =
-                  slides.length > 1 &&
-                  idx === (safeIdx - 1 + slides.length) % slides.length;
-                const slideMotion = isCurrent
-                  ? 'opacity-100 translate-x-0 z-10'
-                  : isPrev
-                  ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
-                  : 'opacity-0 translate-x-full z-0 pointer-events-none';
-
-                return (
-                  <div
-                    key={`detail-slide-${idx}`}
-                    className={`absolute inset-0 transition-all duration-300 ease-out will-change-transform ${slideMotion}`}
-                  >
-                    <ResilientImage
-                      src={src}
-                      alt={`${product.title} slide ${idx + 1}`}
-                      format={product.format}
-                      fallbackTitle={product.title}
-                      fillBackdrop
-                      onImageLoad={(w, h) => {
-                        const orientation =
-                          h > w * 1.12
-                            ? 'portrait'
-                            : Math.abs(w - h) <= Math.max(w, h) * 0.14
-                            ? 'square'
-                            : 'landscape';
-                        setSlideRatios((prev) =>
-                          prev[idx] === orientation
-                            ? prev
-                            : { ...prev, [idx]: orientation }
-                        );
-                      }}
-                    />
-                  </div>
-                );
-              })}
-              {(product.isFree || product.discountBadge) && (
-                <span
-                  className={`absolute top-2.5 left-2.5 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[11px] sm:text-xs font-bold tracking-wide shadow-xs ${
-                    product.isFree
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-orange-600 text-white'
+          <div className="bg-white rounded-2xl border border-slate-200 p-2 sm:p-3 shadow-xs space-y-2.5">
+            {demoVideo && (
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setMediaMode('photos')}
+                  className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    mediaMode === 'photos'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {product.isFree ? 'FREE' : product.discountBadge}
-                </span>
-              )}
+                  <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Photos ({slides.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaMode('video')}
+                  className={`min-h-[34px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    mediaMode === 'video'
+                      ? 'btn-3d-dark text-cyan-200'
+                      : 'text-teal-800 hover:bg-teal-50'
+                  }`}
+                >
+                  <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Demo Video</span>
+                </button>
+              </div>
+            )}
 
-              {slides.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveSlideIdx(
-                        (safeIdx - 1 + slides.length) % slides.length
-                      )
-                    }
-                    aria-label="Previous slide"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveSlideIdx((safeIdx + 1) % slides.length)
-                    }
-                    aria-label="Next slide"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] sm:text-[11px] font-mono tabular-nums">
-                    {safeIdx + 1} / {slides.length}
+            {demoVideo && mediaMode === 'video' ? (
+              <div className="space-y-2">
+                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-200">
+                  {demoVideo.kind === 'iframe' ? (
+                    <iframe
+                      src={demoVideo.src}
+                      title={`${product.title} demo video`}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="w-full h-full border-0"
+                    />
+                  ) : demoVideo.kind === 'video' ? (
+                    <video
+                      src={demoVideo.src}
+                      controls
+                      preload="metadata"
+                      playsInline
+                      className="w-full h-full object-contain bg-slate-950"
+                    />
+                  ) : (
+                    <div className="live-offer-surface relative w-full h-full flex flex-col items-center justify-center text-center px-5 gap-3 text-white">
+                      <div className="w-12 h-12 rounded-2xl bg-cyan-400/20 border border-cyan-300/45 flex items-center justify-center text-cyan-200">
+                        <Play className="w-6 h-6 fill-current" />
+                      </div>
+                      <div>
+                        <p className="font-display font-bold text-sm sm:text-base">
+                          {demoVideo.provider} Demo Available
+                        </p>
+                        <p className="text-xs text-cyan-100/80 mt-0.5">
+                          Tap below to watch this product demo video
+                        </p>
+                      </div>
+                      <a
+                        href={demoVideo.openUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-3d-teal min-h-[42px] px-5 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+                      >
+                        <ExternalLink className="w-4 h-4 shrink-0" />
+                        <span>Watch Demo on {demoVideo.provider}</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+                  <span className="font-medium text-teal-700 inline-flex items-center gap-1">
+                    <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{demoVideo.provider} preview</span>
                   </span>
-                </>
-              )}
-            </div>
+                  <a
+                    href={demoVideo.openUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-teal-700 underline underline-offset-2"
+                  >
+                    <span>Open full video</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
+                  className={`relative w-full h-[200px] sm:h-[260px] lg:h-auto rounded-xl overflow-hidden bg-slate-900/5 transition-[aspect-ratio] duration-300 ${desktopAspectClass}`}
+                >
+                  {slides.map((src, idx) => {
+                    const isCurrent = idx === safeIdx;
+                    const isPrev =
+                      slides.length > 1 &&
+                      idx === (safeIdx - 1 + slides.length) % slides.length;
+                    const slideMotion = isCurrent
+                      ? 'opacity-100 translate-x-0 z-10'
+                      : isPrev
+                      ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
+                      : 'opacity-0 translate-x-full z-0 pointer-events-none';
 
-            {slides.length > 1 && (
-              <div className="grid grid-cols-3 gap-2 mt-2 sm:mt-3">
-                {slides.map((thumb, idx) => {
-                  const isSelected = safeIdx === idx;
-                  return (
-                    <button
-                      key={`slide-${idx}`}
-                      type="button"
-                      onClick={() => setActiveSlideIdx(idx)}
-                      aria-label={`Preview slide ${idx + 1}`}
-                      className={`rounded-lg sm:rounded-xl overflow-hidden h-11 sm:h-16 lg:h-auto lg:aspect-[4/3] bg-slate-50 border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
-                        isSelected
-                          ? 'border-violet-700 ring-2 ring-violet-700/20'
-                          : 'border-slate-200 opacity-80 hover:opacity-100'
+                    return (
+                      <div
+                        key={`detail-slide-${idx}`}
+                        className={`absolute inset-0 transition-all duration-300 ease-out will-change-transform ${slideMotion}`}
+                      >
+                        <ResilientImage
+                          src={src}
+                          alt={`${product.title} slide ${idx + 1}`}
+                          format={product.format}
+                          fallbackTitle={product.title}
+                          fillBackdrop
+                          onImageLoad={(w, h) => {
+                            const orientation =
+                              h > w * 1.12
+                                ? 'portrait'
+                                : Math.abs(w - h) <= Math.max(w, h) * 0.14
+                                ? 'square'
+                                : 'landscape';
+                            setSlideRatios((prev) =>
+                              prev[idx] === orientation
+                                ? prev
+                                : { ...prev, [idx]: orientation }
+                            );
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                  {(product.isFree || product.discountBadge) && (
+                    <span
+                      className={`absolute top-2.5 left-2.5 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[11px] sm:text-xs font-bold tracking-wide shadow-xs ${
+                        product.isFree
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-orange-600 text-white'
                       }`}
                     >
-                      <ResilientImage
-                        src={thumb}
-                        alt={`${product.title} slide ${idx + 1}`}
-                        format={product.format}
-                        fillBackdrop
-                      />
+                      {product.isFree ? 'FREE' : product.discountBadge}
+                    </span>
+                  )}
+
+                  {demoVideo && (
+                    <button
+                      type="button"
+                      onClick={() => setMediaMode('video')}
+                      className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-xl bg-slate-950/88 hover:bg-slate-900 border border-cyan-400/50 text-cyan-200 px-3 py-1.5 text-xs font-bold shadow-lg active:scale-95 transition-transform"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>Watch Demo</span>
                     </button>
-                  );
-                })}
-              </div>
+                  )}
+
+                  {slides.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveSlideIdx(
+                            (safeIdx - 1 + slides.length) % slides.length
+                          )
+                        }
+                        aria-label="Previous slide"
+                        className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveSlideIdx((safeIdx + 1) % slides.length)
+                        }
+                        aria-label="Next slide"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] sm:text-[11px] font-mono tabular-nums">
+                        {safeIdx + 1} / {slides.length}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {slides.length > 1 && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {slides.map((thumb, idx) => {
+                      const isSelected = safeIdx === idx;
+                      return (
+                        <button
+                          key={`slide-${idx}`}
+                          type="button"
+                          onClick={() => setActiveSlideIdx(idx)}
+                          aria-label={`Preview slide ${idx + 1}`}
+                          className={`rounded-lg sm:rounded-xl overflow-hidden h-11 sm:h-16 lg:h-auto lg:aspect-[4/3] bg-slate-50 border-2 transition-all focus-visible:outline-2 focus-visible:outline-violet-600 ${
+                            isSelected
+                              ? 'border-violet-700 ring-2 ring-violet-700/20'
+                              : 'border-slate-200 opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          <ResilientImage
+                            src={thumb}
+                            alt={`${product.title} slide ${idx + 1}`}
+                            format={product.format}
+                            fillBackdrop
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -561,50 +640,6 @@ export function ProductDetailView({
               </p>
             </div>
           </div>
-
-          {/* Optional Demo Video Preview */}
-          {(() => {
-            const demoEmbed = getDemoVideoEmbed(product.demoVideoUrl);
-            if (!demoEmbed) return null;
-            return (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-slate-900 text-cyan-300 flex items-center justify-center shrink-0">
-                    <PlayCircle className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-display font-semibold text-sm text-slate-900">
-                      Demo Video Preview
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Quick preview before downloading or purchasing
-                    </p>
-                  </div>
-                </div>
-                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-200">
-                  {demoEmbed.kind === 'youtube' ? (
-                    <iframe
-                      src={demoEmbed.src}
-                      title={`${product.title} demo video`}
-                      loading="lazy"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
-                      className="w-full h-full border-0"
-                    />
-                  ) : (
-                    <video
-                      src={demoEmbed.src}
-                      controls
-                      preload="metadata"
-                      playsInline
-                      className="w-full h-full object-contain bg-slate-950"
-                    />
-                  )}
-                </div>
-              </div>
-            );
-          })()}
 
           {/* Share Product Link Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">

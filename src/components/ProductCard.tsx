@@ -1,11 +1,12 @@
 import { memo, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, Download, Eye, Heart, Share2, ShoppingCart } from 'lucide-react';
+import { Check, Clock, Download, Eye, Heart, Play, Share2, ShoppingCart } from 'lucide-react';
 import {
   convertPkrToInr,
   formatProductTypeLabel,
   getProductAgeInfo,
   Product,
 } from '../types/store';
+import { resolveDemoVideo } from '../utils/demoVideo';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductCardProps {
@@ -34,6 +35,10 @@ export const ProductCard = memo(function ProductCard({
   onShareProduct,
 }: ProductCardProps) {
   const showBadge = product.isFree ? 'FREE' : product.discountBadge;
+  const hasDemoVideo = useMemo(
+    () => Boolean(resolveDemoVideo(product.demoVideoUrl)),
+    [product.demoVideoUrl]
+  );
   const [copiedLink, setCopiedLink] = useState(false);
   const ageInfo = useMemo(
     () => getProductAgeInfo(product.createdAt),
@@ -229,6 +234,16 @@ export const ProductCard = memo(function ProductCard({
             </div>
           );
         })}
+
+        {hasDemoVideo && (
+          <span
+            className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-slate-950/85 border border-cyan-400/45 text-cyan-200 text-[10px] sm:text-[11px] font-bold tracking-wide shadow-sm"
+            title="Demo video available on product page"
+          >
+            <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
+            <span>Demo</span>
+          </span>
+        )}
 
         {showBadge && (
           <span

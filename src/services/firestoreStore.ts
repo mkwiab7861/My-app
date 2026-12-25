@@ -24,6 +24,7 @@ import {
   LEGACY_PHONEPE_QR_PATHS,
   LEGACY_SUPPORT_TELEGRAM_HANDLES,
 } from '../data/defaultStore';
+import { normalizeDemoVideoUrl } from '../utils/demoVideo';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Coupon,
@@ -1310,8 +1311,8 @@ export async function saveProductToFirestore(
     if (product.bonusNote) {
       payload.bonusNote = clampStr(product.bonusNote, 500);
     }
-    const rawDemoVideo = clampStr(product.demoVideoUrl, 500);
-    if (rawDemoVideo && /^https:\/\//i.test(rawDemoVideo)) {
+    const rawDemoVideo = normalizeDemoVideoUrl(product.demoVideoUrl);
+    if (rawDemoVideo) {
       payload.demoVideoUrl = rawDemoVideo;
     }
 
@@ -1952,8 +1953,8 @@ export async function seedDefaultStoreToFirestore(
       if (product.bonusNote) {
         docData.bonusNote = clampStr(product.bonusNote, 500);
       }
-      const rawSeedDemo = clampStr(product.demoVideoUrl, 500);
-      if (rawSeedDemo && /^https:\/\//i.test(rawSeedDemo)) {
+      const rawSeedDemo = normalizeDemoVideoUrl(product.demoVideoUrl);
+      if (rawSeedDemo) {
         docData.demoVideoUrl = rawSeedDemo;
       }
 

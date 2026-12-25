@@ -43,6 +43,7 @@ import {
   subscribeCoupons,
 } from '../services/firestoreStore';
 import { buildProductShareUrl } from '../services/walletStore';
+import { normalizeDemoVideoUrl, resolveDemoVideo } from '../utils/demoVideo';
 import {
   convertPkrToInr,
   convertPkrToUsdt,
@@ -528,7 +529,7 @@ export function AdminPanel({
       discountBadge: editingProduct.isFree
         ? 'FREE'
         : editingProduct.discountBadge?.trim() || undefined,
-      demoVideoUrl: editingProduct.demoVideoUrl?.trim() || undefined,
+      demoVideoUrl: normalizeDemoVideoUrl(editingProduct.demoVideoUrl) || undefined,
       thumbnails: cleanSlides.length > 0 ? cleanSlides : [slide1],
     };
 
@@ -1849,10 +1850,11 @@ export function AdminPanel({
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
                   <Video className="w-3.5 h-3.5 text-teal-700" />
-                  <span>Demo Video Preview URL (Optional — shown publicly on product page)</span>
+                  <span>Demo Video Preview URL (Optional — shown on top of product)</span>
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   value={editingProduct.demoVideoUrl || ''}
                   onChange={(e) =>
                     setEditingProduct({
@@ -1860,12 +1862,69 @@ export function AdminPanel({
                       demoVideoUrl: e.target.value,
                     })
                   }
-                  placeholder="https://youtu.be/... or https://example.com/demo.mp4"
+                  placeholder="https://youtu.be/..., Google Drive, Vimeo, Telegram, or MP4 link"
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-teal-600 focus:outline-none text-sm font-mono"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Supports YouTube (watch / youtu.be / Shorts) or direct HTTPS .mp4 / .webm preview links.
+                  Supports YouTube, Google Drive, Vimeo, Streamable, direct .mp4/.webm/.mov, and Telegram video links.
                 </p>
+                {editingProduct.demoVideoUrl?.trim() &&
+                  (() => {
+                    const preview = resolveDemoVideo(editingProduct.demoVideoUrl);
+                    if (!preview) {
+                      return (
+                        <p className="mt-1.5 text-[11px] font-medium text-red-600">
+                          Invalid link — paste a full URL like https://youtu.be/... or https://t.me/...
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="mt-2 rounded-xl border border-teal-200 bg-teal-50/60 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-teal-800">
+                          <span>
+                            Member Preview: {preview.provider}{' '}
+                            {preview.kind === 'external'
+                              ? '(Watch Demo button)'
+                              : '(Live video player)'}
+                          </span>
+                          <span className="font-mono text-[10px] text-emerald-700">
+                            Ready to save
+                          </span>
+                        </div>
+                        {preview.kind === 'iframe' ? (
+                          <div className="relative aspect-video w-full max-w-sm overflow-hidden rounded-lg bg-slate-950 border border-slate-200">
+                            <iframe
+                              src={preview.src}
+                              title="Admin demo video preview"
+                              loading="lazy"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              referrerPolicy="strict-origin-when-cross-origin"
+                              className="w-full h-full border-0"
+                            />
+                          </div>
+                        ) : preview.kind === 'video' ? (
+                          <video
+                            src={preview.src}
+                            controls
+                            preload="metadata"
+                            playsInline
+                            className="w-full max-w-sm aspect-video rounded-lg bg-slate-950 border border-slate-200 object-contain"
+                          />
+                        ) : (
+                          <a
+                            href={preview.openUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-cyan-200 px-3 py-1.5 text-xs font-semibold"
+                          >
+                            <Video className="w-3.5 h-3.5" />
+                            <span>Test Open on {preview.provider}</span>
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
               </div>
 
               <div className="space-y-3">
