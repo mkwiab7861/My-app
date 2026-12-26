@@ -7,6 +7,7 @@ import {
   registerMemberWithPassword,
   signInMemberWithPassword,
 } from '../services/firestoreStore';
+import { lookupReferralCode } from '../services/walletStore';
 import { ReferralCodeEntry, UserProfile } from '../types/store';
 
 function formatOwnerAuthError(err: unknown): string {
@@ -45,6 +46,7 @@ export function AuthModal({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [contact, setContact] = useState('');
+  const [inviteUidInput, setInviteUidInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -54,12 +56,15 @@ export function AuthModal({
     setError('');
     setPassword('');
     setShowPassword(false);
+    if (referral?.code) {
+      setInviteUidInput(referral.code);
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, referral?.code]);
 
   if (!open) return null;
 
@@ -73,6 +78,15 @@ export function AuthModal({
     setError('');
     setLoading(true);
     try {
+      let resolvedReferral = referral || null;
+      if (mode === 'signup') {
+        const cleanInvite = inviteUidInput.trim();
+        if (cleanInvite && (!resolvedReferral || resolvedReferral.code !== cleanInvite.toLowerCase().replace(/^@+/, ''))) {
+          const found = await lookupReferralCode(cleanInvite);
+          if (found) resolvedReferral = found;
+        }
+      }
+
       const profile =
         mode === 'signup'
           ? await registerMemberWithPassword({
@@ -80,7 +94,7 @@ export function AuthModal({
               name: username.trim(),
               contact,
               password,
-              referral: referral || null,
+              referral: resolvedReferral,
             })
           : await signInMemberWithPassword(username, password);
 
@@ -172,13 +186,18 @@ export function AuthModal({
         </p>
 
         {mode === 'signup' && referral?.code && (
-          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2">
-            <span>
-              Invited by <strong className="font-mono">@{referral.code}</strong>
-            </span>
-            <span className="text-[11px] font-medium text-emerald-700">
-              Referral active
-            </span>
+          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-800 space-y-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">
+                Invited by {referral.referrerName}
+              </span>
+              <span className="text-[11px] font-bold text-emerald-700">
+                Auto-Linked ✓
+              </span>
+            </div>
+            <p className="text-[11px] font-mono text-emerald-700/90 break-all">
+              UID: {referral.code}
+            </p>
           </div>
         )}
 
@@ -245,19 +264,34 @@ export function AuthModal({
           </div>
 
           {mode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Telegram ID{' '}
-                <span className="text-slate-400 font-normal">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="e.g. @bilal786"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
-              />
-            </div>
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Telegram ID{' '}
+                  <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  placeholder="e.g. @bilal786"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Inviter UID / Referral Code{' '}
+                  <span className="text-slate-400 font-normal">(auto-filled from link)</span>
+                </label>
+                <input
+                  type="text"
+                  value={inviteUidInput}
+                  onChange={(e) => setInviteUidInput(e.target.value)}
+                  placeholder="Paste friend UID or code (optional)"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs font-mono"
+                />
+              </div>
+            </>
           )}
 
           <button

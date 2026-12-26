@@ -6,10 +6,13 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   Gift,
   IndianRupee,
   Share2,
   ShieldCheck,
+  Sparkles,
+  Trophy,
   Users,
   Wallet,
   XCircle,
@@ -19,6 +22,7 @@ import {
   convertInrToPkr,
   convertPkrToUsdt,
   DEFAULT_PKR_PER_INR,
+  Order,
   PaymentSettings,
   ReferralRecord,
   ReferralSettings,
@@ -46,10 +50,12 @@ interface WalletAndReferralViewProps {
   walletSummary: WalletSummary;
   transactions: WalletTransaction[];
   myReferrals: ReferralRecord[];
+  userOrders?: Order[];
   referralSettings: ReferralSettings;
   paymentSettings: PaymentSettings;
   onBackToCatalog: () => void;
   onOpenAuth: () => void;
+  onOpenOrders?: () => void;
   onCopyText: (text: string, label: string) => void;
   onNotify: (msg: string) => void;
 }
@@ -61,10 +67,12 @@ export function WalletAndReferralView({
   walletSummary,
   transactions,
   myReferrals,
+  userOrders = [],
   referralSettings,
   paymentSettings,
   onBackToCatalog,
   onOpenAuth,
+  onOpenOrders,
   onCopyText,
   onNotify,
 }: WalletAndReferralViewProps) {
@@ -126,11 +134,14 @@ export function WalletAndReferralView({
     Math.round((walletSummary.balanceInr - pendingWithdrawSum) * 100) / 100
   );
 
+  const activeUid = user?.id || '';
+  const effectiveRefCode = activeUid || refCode;
+
   const referralLink = useMemo(() => {
-    if (!refCode) return '';
+    if (!effectiveRefCode) return '';
     const base = resolvePublicSiteBaseUrl(referralSettings.publicSiteUrl);
-    return `${base}/?ref=${encodeURIComponent(refCode)}`;
-  }, [refCode, referralSettings.publicSiteUrl]);
+    return `${base}/?ref=${encodeURIComponent(effectiveRefCode)}`;
+  }, [effectiveRefCode, referralSettings.publicSiteUrl]);
 
   const inrRate =
     typeof paymentSettings.pkrPerInrRate === 'number' &&
@@ -256,8 +267,49 @@ export function WalletAndReferralView({
     [myReferrals]
   );
 
+  const rewardEnabled = referralSettings.rewardEnabled !== false;
+  const requiredInvites = Math.max(1, referralSettings.rewardRequiredInvites || 5);
+  const requiredBuyers = Math.max(1, referralSettings.rewardRequiredBuyers || 2);
+
+  const challengeStats = useMemo(() => {
+    const invitedCount = myReferrals.length;
+    const paidBuyers = myReferrals.filter((r) => r.ordersCount > 0);
+    const boughtTitles = Array.from(
+      new Set(
+        paidBuyers
+          .map((r) => r.lastProductTitle?.trim())
+          .filter((t): t is string => Boolean(t))
+      )
+    );
+    const invitesPct = Math.min(
+      100,
+      Math.round((invitedCount / requiredInvites) * 100)
+    );
+    const buyersPct = Math.min(
+      100,
+      Math.round((paidBuyers.length / requiredBuyers) * 100)
+    );
+    const unlockedOrders = userOrders.filter((o) =>
+      o.transactionId?.startsWith('REF-REWARD-')
+    );
+    const nextGoalMet =
+      invitedCount >= requiredInvites &&
+      paidBuyers.length >= requiredBuyers;
+    return {
+      invitedCount,
+      paidBuyersCount: paidBuyers.length,
+      boughtTitles,
+      invitesPct,
+      buyersPct,
+      unlockedOrders,
+      nextGoalMet,
+    };
+  }, [myReferrals, requiredInvites, requiredBuyers, userOrders]);
+
   const shareText = referralLink
-    ? `Check out Expert Store for digital tools, APKs & guides! Buy using my link: ${referralLink}`
+    ? rewardEnabled
+      ? `Join Expert Store! Use my link to get verified predictors & tools — ${referralLink}`
+      : `Check out Expert Store for digital tools, APKs & guides! Buy using my link: ${referralLink}`
     : '';
 
   return (
@@ -447,9 +499,266 @@ export function WalletAndReferralView({
                 </div>
               )}
 
+              {rewardEnabled && (
+                <div className="relative overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-br from-slate-950 via-slate-900 to-cyan-950 p-4 sm:p-5 text-white shadow-lg">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>Auto Free Predictor Challenge</span>
+                      </span>
+                      <h3 className="font-display font-extrabold text-lg sm:text-xl leading-snug text-white">
+                        Invite {requiredInvites} Friends · {requiredBuyers} Buy{' '}
+                        <span className="text-amber-300">
+                          → Get That Predictor FREE!
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-300 max-w-xl">
+                        Share your link below. Once {requiredInvites} members join and{' '}
+                        {requiredBuyers} of them purchase any predictor, that exact predictor unlocks automatically FREE in your{' '}
+                        <strong className="text-cyan-300">My Orders</strong>.
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-mono font-bold text-amber-300 shrink-0">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>
+                        {challengeStats.unlockedOrders.length > 0
+                          ? `${challengeStats.unlockedOrders.length} FREE Unlocked`
+                          : '₹0 Auto Reward'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Two Live Progress Bars */}
+                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-200 font-medium">
+                          1. Team Members Invited
+                        </span>
+                        <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                          {challengeStats.invitedCount} / {requiredInvites}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-teal-300 transition-all duration-500"
+                          style={{ width: `${challengeStats.invitesPct}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {challengeStats.invitedCount >= requiredInvites
+                          ? 'Invite goal completed!'
+                          : `${requiredInvites - challengeStats.invitedCount} more signup${
+                              requiredInvites - challengeStats.invitedCount === 1 ? '' : 's'
+                            } needed`}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-200 font-medium">
+                          2. Verified Predictor Buyers
+                        </span>
+                        <span className="font-mono font-bold text-amber-300 tabular-nums">
+                          {challengeStats.paidBuyersCount} / {requiredBuyers}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
+                          style={{ width: `${challengeStats.buyersPct}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {challengeStats.paidBuyersCount >= requiredBuyers
+                          ? 'Buyer goal completed!'
+                          : `${requiredBuyers - challengeStats.paidBuyersCount} more buyer${
+                              requiredBuyers - challengeStats.paidBuyersCount === 1 ? '' : 's'
+                            } needed`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {challengeStats.boughtTitles.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-300">Predictor(s) bought by team:</span>
+                      {challengeStats.boughtTitles.slice(0, 3).map((title) => (
+                        <span
+                          key={title}
+                          className="px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-300/30 text-amber-200 font-semibold"
+                        >
+                          {title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {challengeStats.unlockedOrders.length > 0 && (
+                    <div className="mt-3.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-emerald-200 flex items-center gap-1.5">
+                          <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+                          <span>FREE Predictor Reward Unlocked!</span>
+                        </p>
+                        <p className="text-[11px] text-emerald-100/90 truncate">
+                          {challengeStats.unlockedOrders
+                            .map((o) => o.items[0]?.title)
+                            .filter(Boolean)
+                            .join(', ')}
+                        </p>
+                      </div>
+                      {onOpenOrders && (
+                        <button
+                          type="button"
+                          onClick={onOpenOrders}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download FREE in My Orders</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {!challengeStats.unlockedOrders.length && challengeStats.nextGoalMet && (
+                    <div className="mt-3 rounded-xl bg-cyan-500/15 border border-cyan-300/30 px-3 py-2 text-[11px] text-cyan-100">
+                      Goal achieved! Your FREE predictor unlocks automatically when the buyer order is approved.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Dedicated Unlocked FREE Predictor Rewards Section */}
+              {rewardEnabled && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                      <Gift className="w-4 h-4 text-emerald-600" />
+                      <span>
+                        My FREE Unlocked Rewards ({challengeStats.unlockedOrders.length})
+                      </span>
+                    </h3>
+                    <span className="text-[11px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                      {requiredInvites} Invites + {requiredBuyers} Buyers = FREE
+                    </span>
+                  </div>
+
+                  {challengeStats.unlockedOrders.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-3">
+                      {challengeStats.unlockedOrders.map((rewardOrder) => {
+                        const itemTitle =
+                          rewardOrder.items[0]?.title || 'Free Predictor Reward';
+                        return (
+                          <div
+                            key={rewardOrder.id}
+                            className="rounded-2xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
+                                  <Check className="w-3 h-3" />
+                                  You Got This FREE!
+                                </span>
+                                <span className="text-[11px] font-mono text-emerald-800 font-semibold">
+                                  {rewardOrder.id}
+                                </span>
+                              </div>
+                              <h4 className="font-display font-extrabold text-base text-slate-900 truncate">
+                                {itemTitle}
+                              </h4>
+                              <p className="text-[11px] text-slate-600">
+                                Automatically unlocked on{' '}
+                                {new Date(rewardOrder.createdAt).toLocaleDateString()} · Price paid:{' '}
+                                <strong className="text-emerald-700">₹0 FREE</strong>
+                              </p>
+                            </div>
+                            {onOpenOrders && (
+                              <button
+                                type="button"
+                                onClick={onOpenOrders}
+                                className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-xs"
+                              >
+                                <Download className="w-4 h-4" />
+                                <span>Download FREE Now</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-cyan-300 bg-cyan-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-slate-900">
+                          Your FREE Predictor Reward Will Appear Right Here
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Remaining:{' '}
+                          <strong className="text-cyan-800">
+                            {Math.max(0, requiredInvites - challengeStats.invitedCount)} invite
+                            {Math.max(0, requiredInvites - challengeStats.invitedCount) === 1 ? '' : 's'}
+                          </strong>{' '}
+                          &amp;{' '}
+                          <strong className="text-amber-700">
+                            {Math.max(0, requiredBuyers - challengeStats.paidBuyersCount)} paid buyer
+                            {Math.max(0, requiredBuyers - challengeStats.paidBuyersCount) === 1 ? '' : 's'}
+                          </strong>
+                          . Unlocks automatically as soon as both goals complete!
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-slate-500 bg-white border border-slate-200 px-2.5 py-1 rounded-lg shrink-0 self-start sm:self-center">
+                        Locked · ₹0 Auto
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Member UID / Referral Code Box */}
+              <div className="rounded-xl bg-slate-950 text-white border border-cyan-500/30 p-3.5 sm:p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-cyan-300 block">
+                      Your Member UID (Referral Code)
+                    </span>
+                    <p className="text-[11px] text-slate-300">
+                      Share your UID or referral link — anyone who signs up with it appears in your team automatically.
+                    </p>
+                  </div>
+                  {user.username && (
+                    <span className="text-[11px] font-mono text-amber-300 bg-white/10 px-2 py-0.5 rounded-md">
+                      @{user.username}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={activeUid}
+                    onFocus={(e) => e.currentTarget.select()}
+                    aria-label="Your Member UID"
+                    className="flex-1 min-h-[42px] px-3 rounded-lg border border-white/15 bg-white/10 text-xs font-mono text-cyan-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(activeUid, 'uid', 'Your Member UID')}
+                    className="min-h-[42px] px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    {copiedKey === 'uid' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedKey === 'uid' ? 'UID Copied' : 'Copy UID'}</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Your Personal Referral Link
+                  Your Personal Referral Link (Uses Your UID)
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
@@ -587,17 +896,34 @@ export function WalletAndReferralView({
                         {myReferrals.map((rec) => (
                           <tr key={rec.referredUserId} className="hover:bg-slate-50/70">
                             <td className="py-2.5 pr-3">
-                              <p className="font-semibold text-slate-900">
-                                {rec.referredName}
-                                {rec.referredUsername ? (
-                                  <span className="ml-1.5 font-mono text-[11px] text-violet-700">
-                                    @{rec.referredUsername}
-                                  </span>
-                                ) : null}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-semibold text-slate-900">
+                                  {rec.referredName}
+                                  {rec.referredUsername ? (
+                                    <span className="ml-1.5 font-mono text-[11px] text-violet-700">
+                                      @{rec.referredUsername}
+                                    </span>
+                                  ) : null}
+                                </p>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    rec.ordersCount > 0
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {rec.ordersCount > 0 ? 'Purchased ✓' : 'Joined'}
+                                </span>
+                              </div>
+                              <p className="text-[10px] font-mono text-slate-400">
+                                UID: {rec.referredUserId.slice(0, 14)}… · Joined{' '}
+                                {new Date(rec.joinedAt).toLocaleDateString()}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-400">
-                                Joined {new Date(rec.joinedAt).toLocaleDateString()}
-                              </p>
+                              {rec.lastProductTitle && (
+                                <p className="text-[11px] text-cyan-700 font-semibold truncate max-w-[220px]">
+                                  Bought: {rec.lastProductTitle}
+                                </p>
+                              )}
                             </td>
                             <td className="py-2.5 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
                               {rec.ordersCount}

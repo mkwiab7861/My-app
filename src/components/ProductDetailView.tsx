@@ -32,6 +32,7 @@ import {
   formatProductTypeLabel,
   getProductAgeInfo,
   Product,
+  ReferralSettings,
   StoreSettings,
 } from '../types/store';
 import { resolveDemoVideo } from '../utils/demoVideo';
@@ -43,9 +44,11 @@ interface ProductDetailViewProps {
   storeSettings: StoreSettings;
   pkrPerInrRate?: number;
   publicSiteUrl?: string;
+  referralSettings?: ReferralSettings;
   shareReferralCode?: string | null;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
+  onOpenReferral?: () => void;
   onBack: () => void;
   onBuyNow: (product: Product) => void;
   onAddToCart: (product: Product) => void;
@@ -58,9 +61,11 @@ export function ProductDetailView({
   storeSettings,
   pkrPerInrRate,
   publicSiteUrl,
+  referralSettings,
   shareReferralCode,
   isWishlisted = false,
   onToggleWishlist,
+  onOpenReferral,
   onBack,
   onBuyNow,
   onAddToCart,
@@ -684,11 +689,33 @@ export function ProductDetailView({
                 </div>
               </div>
               {shareReferralCode && (
-                <span className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md shrink-0">
-                  @{shareReferralCode}
+                <span
+                  title={shareReferralCode}
+                  className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md shrink-0 max-w-[140px] truncate"
+                >
+                  UID: {shareReferralCode.slice(0, 10)}…
                 </span>
               )}
             </div>
+
+            {!product.isFree && referralSettings?.rewardEnabled !== false && (
+              <div className="rounded-xl bg-slate-950 text-white border border-amber-400/30 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-medium leading-snug text-slate-200">
+                  <strong className="text-amber-300">Get This Predictor FREE:</strong>{' '}
+                  Invite {referralSettings?.rewardRequiredInvites || 5} friends &amp; when{' '}
+                  {referralSettings?.rewardRequiredBuyers || 2} buy, it unlocks free in My Orders!
+                </p>
+                {onOpenReferral && (
+                  <button
+                    type="button"
+                    onClick={onOpenReferral}
+                    className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold shrink-0"
+                  >
+                    My Link
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2">
               <input

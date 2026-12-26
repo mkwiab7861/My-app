@@ -262,6 +262,9 @@
         "commissionPercent": { "type": "number" },
         "minDepositInr": { "type": "number" },
         "minWithdrawInr": { "type": "number" },
+        "rewardEnabled": { "type": "boolean" },
+        "rewardRequiredInvites": { "type": "integer" },
+        "rewardRequiredBuyers": { "type": "integer" },
         "publicSiteUrl": { "type": "string", "maxLength": 240 },
         "note": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -273,7 +276,7 @@
       "description": "Public referral code lookup mapping a member handle to their referrer userId with no PII.",
       "type": "object",
       "properties": {
-        "code": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "code": { "type": "string", "minLength": 3, "maxLength": 42, "pattern": "^[a-z0-9_.]+$" },
         "referrerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "referrerName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -282,17 +285,19 @@
     },
     "ReferralRecord": {
       "title": "ReferralRecord",
-      "description": "Privacy-safe per-referred-user rollup stored under the referrer's user doc tracking signup, orders paid, total purchasing INR, and commission profit earned.",
+      "description": "Privacy-safe per-referred-user rollup stored under the referrer's user doc tracking signup, orders paid, total purchasing INR, last purchased predictor, and commission profit earned.",
       "type": "object",
       "properties": {
         "referredUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "referredUsername": { "type": "string", "maxLength": 40 },
         "referredName": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "referralCode": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_.]+$" },
+        "referralCode": { "type": "string", "minLength": 3, "maxLength": 42, "pattern": "^[a-z0-9_.]+$" },
         "referrerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ordersCount": { "type": "integer" },
         "totalOrderInr": { "type": "number" },
         "totalCommissionInr": { "type": "number" },
+        "lastProductId": { "type": "string", "maxLength": 128 },
+        "lastProductTitle": { "type": "string", "maxLength": 140 },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

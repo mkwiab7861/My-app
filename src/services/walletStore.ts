@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -14,6 +15,8 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Order,
+  OrderItem,
+  Product,
   ReferralCodeEntry,
   ReferralRecord,
   ReferralSettings,
@@ -37,8 +40,11 @@ export const DEFAULT_REFERRAL_SETTINGS: ReferralSettings = {
   commissionPercent: 10,
   minDepositInr: 100,
   minWithdrawInr: 200,
+  rewardEnabled: true,
+  rewardRequiredInvites: 5,
+  rewardRequiredBuyers: 2,
   publicSiteUrl: '',
-  note: 'Share your personal referral link. When someone purchases through your link and the order is verified, your commission is added to your wallet balance automatically.',
+  note: 'Share your personal referral link. Invite 5 friends and when 2 of them buy any predictor through your link, you automatically unlock that predictor FREE in My Orders — plus earn commission on every verified purchase!',
 };
 
 function sanitizePublicSiteUrl(raw?: string): string {
@@ -61,9 +67,8 @@ function sanitizePublicSiteUrl(raw?: string): string {
     ) {
       return '';
     }
-    const normalizedOrigin = parsed.origin.replace('://ais-dev-', '://ais-pre-');
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
-    return `${normalizedOrigin}${cleanPath}`.slice(0, 240);
+    return `${parsed.origin}${cleanPath}`.slice(0, 240);
   } catch {
     return '';
   }
@@ -139,7 +144,7 @@ export function normalizeReferralCode(raw: string): string {
     .toLowerCase()
     .replace(/^@+/, '')
     .replace(/[^a-z0-9_.]/g, '')
-    .slice(0, 30);
+    .slice(0, 42);
 }
 
 export function saveReferralCodeLocal(code: string): void {
@@ -193,6 +198,18 @@ export function subscribeReferralSettings(
           typeof d.minWithdrawInr === 'number' && d.minWithdrawInr >= 1
             ? Math.round(d.minWithdrawInr)
             : DEFAULT_REFERRAL_SETTINGS.minWithdrawInr,
+        rewardEnabled:
+          typeof d.rewardEnabled === 'boolean'
+            ? d.rewardEnabled
+            : DEFAULT_REFERRAL_SETTINGS.rewardEnabled,
+        rewardRequiredInvites:
+          typeof d.rewardRequiredInvites === 'number' && d.rewardRequiredInvites >= 1
+            ? Math.min(100, Math.round(d.rewardRequiredInvites))
+            : DEFAULT_REFERRAL_SETTINGS.rewardRequiredInvites,
+        rewardRequiredBuyers:
+          typeof d.rewardRequiredBuyers === 'number' && d.rewardRequiredBuyers >= 1
+            ? Math.min(50, Math.round(d.rewardRequiredBuyers))
+            : DEFAULT_REFERRAL_SETTINGS.rewardRequiredBuyers,
         publicSiteUrl:
           typeof d.publicSiteUrl === 'string'
             ? clampStr(d.publicSiteUrl, 240)
@@ -227,6 +244,15 @@ export async function saveReferralSettingsToFirestore(
         100000,
         Math.max(1, Math.round(Number(settings.minWithdrawInr) || 200))
       ),
+      rewardEnabled: settings.rewardEnabled !== false,
+      rewardRequiredInvites: Math.min(
+        100,
+        Math.max(1, Math.round(Number(settings.rewardRequiredInvites) || 5))
+      ),
+      rewardRequiredBuyers: Math.min(
+        50,
+        Math.max(1, Math.round(Number(settings.rewardRequiredBuyers) || 2))
+      ),
       publicSiteUrl: cleanSiteUrl,
       note: clampStr(settings.note, 300),
       updatedAt: serverTimestamp(),
@@ -251,60 +277,92 @@ export function deriveUserReferralCode(user: UserProfile): string {
 export async function ensureReferralCodeForUser(
   user: UserProfile
 ): Promise<string> {
-  const code = deriveUserReferralCode(user);
-  const path = `referral_codes/${code}`;
-  try {
-    const ref = doc(db, 'referral_codes', code);
+  const shortCode = deriveUserReferralCode(user);
+  const uidCode = normalizeReferralCode(user.id);
+  const primaryCode =
+    uidCode.length >= 3 && uidCode.length <= 42 && uidCode === user.id.toLowerCase()
+      ? uidCode
+      : shortCode;
+
+  const ensureEntry = async (codeToWrite: string): Promise<boolean> => {
+    const clean = normalizeReferralCode(codeToWrite);
+    if (clean.length < 3 || clean.length > 42) return false;
+    const ref = doc(db, 'referral_codes', clean);
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const existingOwner = String(snap.data().referrerUserId || '');
-      if (existingOwner === user.id) return code;
-      // Handle rare collision by appending a deterministic suffix
-      const altCode = normalizeReferralCode(
-        `${code.slice(0, 20)}_${user.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`
-      );
-      const altRef = doc(db, 'referral_codes', altCode);
-      const altSnap = await getDoc(altRef);
-      if (!altSnap.exists()) {
-        await setDoc(altRef, {
-          code: altCode,
-          referrerUserId: user.id,
-          referrerName: clampStr(user.name || user.username || 'Member', 60),
-          createdAt: serverTimestamp(),
-        });
-      }
-      return altCode;
+      return String(snap.data().referrerUserId || '') === user.id;
     }
     await setDoc(ref, {
-      code,
+      code: clean,
       referrerUserId: user.id,
       referrerName: clampStr(user.name || user.username || 'Member', 60),
       createdAt: serverTimestamp(),
     });
-    return code;
+    return true;
+  };
+
+  try {
+    // Always ensure the legacy/short username code stays mapped too (if free)
+    if (shortCode !== primaryCode) {
+      await ensureEntry(shortCode).catch(() => false);
+    }
+    const ok = await ensureEntry(primaryCode);
+    if (ok) return primaryCode;
+
+    // Fallback handle on rare collision
+    const altCode = normalizeReferralCode(
+      `${shortCode.slice(0, 20)}_${user.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`
+    );
+    await ensureEntry(altCode).catch(() => false);
+    return altCode;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, `referral_codes/${primaryCode}`);
   }
 }
 
 export async function lookupReferralCode(
   rawCode: string
 ): Promise<ReferralCodeEntry | null> {
-  const code = normalizeReferralCode(rawCode);
-  if (code.length < 3 || code.length > 30) return null;
-  try {
-    const snap = await getDoc(doc(db, 'referral_codes', code));
-    if (!snap.exists()) return null;
-    const d = snap.data();
-    return {
-      code: String(d.code || code),
-      referrerUserId: String(d.referrerUserId || ''),
-      referrerName: String(d.referrerName || 'Member'),
-      createdAt: timestampToIso(d.createdAt),
-    };
-  } catch {
-    return null;
+  const trimmed = rawCode.trim().replace(/^@+/, '');
+  const code = normalizeReferralCode(trimmed);
+  if (code.length < 3) return null;
+
+  if (code.length <= 42) {
+    try {
+      const snap = await getDoc(doc(db, 'referral_codes', code));
+      if (snap.exists()) {
+        const d = snap.data();
+        return {
+          code: String(d.code || code),
+          referrerUserId: String(d.referrerUserId || ''),
+          referrerName: String(d.referrerName || 'Member'),
+          createdAt: timestampToIso(d.createdAt),
+        };
+      }
+    } catch {
+      // fall through to direct UID lookup
+    }
   }
+
+  // Fallback: direct vault UID lookup (lets anyone share or enter a raw Member UID)
+  if (/^v_[a-f0-9]{36}$/.test(code)) {
+    try {
+      const userSnap = await getDoc(doc(db, 'users', code));
+      if (userSnap.exists()) {
+        const d = userSnap.data();
+        return {
+          code,
+          referrerUserId: userSnap.id,
+          referrerName: String(d.name || d.username || 'Member'),
+          createdAt: timestampToIso(d.createdAt),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function emptyWalletSummary(userId: string): WalletSummary {
@@ -797,6 +855,10 @@ export function subscribeUserReferrals(
           ordersCount: Math.max(0, Math.round(Number(d.ordersCount) || 0)),
           totalOrderInr: Math.max(0, Number(d.totalOrderInr) || 0),
           totalCommissionInr: Math.max(0, Number(d.totalCommissionInr) || 0),
+          lastProductId: d.lastProductId ? String(d.lastProductId) : undefined,
+          lastProductTitle: d.lastProductTitle
+            ? String(d.lastProductTitle)
+            : undefined,
           joinedAt: timestampToIso(d.joinedAt),
           updatedAt: timestampToIso(d.updatedAt),
         };
@@ -813,13 +875,238 @@ export function subscribeUserReferrals(
   );
 }
 
+async function generateDeterministicRewardOrderId(
+  referrerUid: string,
+  milestone: number
+): Promise<string> {
+  const seed = `reward:${referrerUid}:${milestone}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const data = new TextEncoder().encode(seed);
+    const hashBuf = await crypto.subtle.digest('SHA-256', data);
+    const bytes = new Uint8Array(hashBuf);
+    const num =
+      ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+    const sixDigits = String((num % 900000) + 100000);
+    const hex8 = Array.from(bytes.slice(4, 8))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `ORD-${sixDigits}-${hex8}`;
+  }
+  // Simple fallback hash for environments without Web Crypto
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const sixDigits = String(((h >>> 0) % 900000) + 100000);
+  const hex8 = (h >>> 0).toString(16).padStart(8, '0');
+  return `ORD-${sixDigits}-${hex8}`;
+}
+
+async function maybeGrantReferralFreePredictor(input: {
+  referrerUid: string;
+  referrerData: Record<string, unknown>;
+  currentOrder: Order;
+  primaryItem?: OrderItem;
+  rewardEnabled: boolean;
+  requiredInvites: number;
+  requiredBuyers: number;
+  deliverablesMap?: Record<string, string>;
+  productsCatalog?: Product[];
+}): Promise<string | undefined> {
+  const {
+    referrerUid,
+    referrerData,
+    currentOrder,
+    primaryItem,
+    rewardEnabled,
+    requiredInvites,
+    requiredBuyers,
+    deliverablesMap,
+    productsCatalog,
+  } = input;
+
+  if (!rewardEnabled || requiredInvites < 1 || requiredBuyers < 1) {
+    return undefined;
+  }
+
+  const refsSnap = await getDocs(
+    query(collection(db, 'users', referrerUid, 'referrals'), limit(100))
+  );
+  const invitedCount = refsSnap.size;
+  if (invitedCount < requiredInvites) return undefined;
+
+  const paidBuyers = refsSnap.docs
+    .map((d) => d.data())
+    .filter((d) => Math.max(0, Number(d.ordersCount) || 0) > 0);
+
+  if (paidBuyers.length < requiredBuyers) return undefined;
+
+  const milestone = Math.floor(paidBuyers.length / requiredBuyers);
+  if (milestone < 1) return undefined;
+
+  const rewardOrderId = await generateDeterministicRewardOrderId(
+    referrerUid,
+    milestone
+  );
+  const existingRewardSnap = await getDoc(doc(db, 'orders', rewardOrderId));
+  if (existingRewardSnap.exists()) {
+    return undefined;
+  }
+
+  // Pick the predictor bought most frequently by the referred buyers (tie-break: current order item)
+  const tallies = new Map<string, { count: number; title: string }>();
+  for (const buyer of paidBuyers) {
+    const pid = typeof buyer.lastProductId === 'string' ? buyer.lastProductId.trim() : '';
+    const pTitle =
+      typeof buyer.lastProductTitle === 'string' ? buyer.lastProductTitle.trim() : '';
+    if (!pid) continue;
+    const prev = tallies.get(pid);
+    tallies.set(pid, {
+      count: (prev?.count || 0) + 1,
+      title: pTitle || prev?.title || '',
+    });
+  }
+
+  let winningProductId = primaryItem?.productId || '';
+  let winningProductTitle = primaryItem?.title || '';
+  let bestCount = -1;
+
+  tallies.forEach((entry, pid) => {
+    const isCurrentBoost = pid === primaryItem?.productId ? 0.5 : 0;
+    const score = entry.count + isCurrentBoost;
+    if (score > bestCount) {
+      bestCount = score;
+      winningProductId = pid;
+      winningProductTitle = entry.title || winningProductTitle;
+    }
+  });
+
+  if (!winningProductId) return undefined;
+
+  const catalogMatch = productsCatalog?.find((p) => p.id === winningProductId);
+  const orderItemMatch = currentOrder.items.find(
+    (it) => it.productId === winningProductId
+  );
+
+  let downloadUrl =
+    (deliverablesMap && deliverablesMap[winningProductId]) || '';
+
+  if (!downloadUrl) {
+    try {
+      const delivSnap = await getDoc(
+        doc(db, 'product_deliverables', winningProductId)
+      );
+      if (delivSnap.exists()) {
+        const dUrl = delivSnap.data()?.downloadUrl;
+        if (typeof dUrl === 'string' && dUrl.trim()) {
+          downloadUrl = dUrl.trim();
+        }
+      }
+    } catch {
+      // Ignore lookup fallback errors and check catalog/order item
+    }
+  }
+
+  if (!downloadUrl) {
+    downloadUrl =
+      orderItemMatch?.downloadUrl || catalogMatch?.downloadUrl || '';
+  }
+
+  const rewardTitle = clampStr(
+    winningProductTitle ||
+      catalogMatch?.title ||
+      orderItemMatch?.title ||
+      'Predictor Reward',
+    140
+  );
+
+  const rewardItem: OrderItem = {
+    productId: winningProductId,
+    title: rewardTitle,
+    fileName:
+      orderItemMatch?.fileName || catalogMatch?.fileName || `${rewardTitle}.html`,
+    format: orderItemMatch?.format || catalogMatch?.format || 'HTML',
+    fileSize: orderItemMatch?.fileSize || catalogMatch?.fileSize || 'Digital',
+    pricePkr: 0,
+    priceUsdt: 0,
+    quantity: 1,
+    downloadUrl: downloadUrl.slice(0, 1000),
+  };
+
+  const buyerName = clampStr(
+    String(referrerData.name || referrerData.username || 'Member'),
+    100
+  );
+  const buyerContact = clampStr(
+    String(
+      referrerData.contact ||
+        referrerData.email ||
+        referrerData.username ||
+        'Referral Reward'
+    ),
+    120
+  );
+
+  const orderPayload: Record<string, unknown> = {
+    id: rewardOrderId,
+    userId: referrerUid,
+    buyerName,
+    buyerContact,
+    paymentMethod: 'Wallet',
+    amountPaid: 'FREE (Referral Reward)',
+    transactionId: `REF-REWARD-${milestone}`,
+    totalPkr: 0,
+    totalUsdt: 0,
+    items: [rewardItem],
+    status: 'Verified / Approved',
+    referralCommissionInr: 0,
+    referralCredited: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (referrerData.email) {
+    orderPayload.buyerEmail = clampStr(String(referrerData.email), 160);
+  }
+  if (referrerData.username) {
+    orderPayload.buyerUsername = clampStr(String(referrerData.username), 40);
+  }
+
+  const rewardBatch = writeBatch(db);
+  rewardBatch.set(doc(db, 'orders', rewardOrderId), orderPayload);
+  rewardBatch.set(doc(db, 'users', referrerUid, 'order_refs', rewardOrderId), {
+    orderId: rewardOrderId,
+    userId: referrerUid,
+    createdAt: serverTimestamp(),
+  });
+  await rewardBatch.commit();
+
+  return rewardTitle;
+}
+
 export async function creditOrderReferralCommission(input: {
   order: Order;
   orderInr: number;
   commissionPercent: number;
   programEnabled?: boolean;
-}): Promise<number> {
-  const { order, orderInr, commissionPercent, programEnabled = true } = input;
+  rewardEnabled?: boolean;
+  rewardRequiredInvites?: number;
+  rewardRequiredBuyers?: number;
+  deliverablesMap?: Record<string, string>;
+  productsCatalog?: Product[];
+}): Promise<{ commissionInr: number; unlockedRewardTitle?: string }> {
+  const {
+    order,
+    orderInr,
+    commissionPercent,
+    programEnabled = true,
+    rewardEnabled = true,
+    rewardRequiredInvites = 5,
+    rewardRequiredBuyers = 2,
+    deliverablesMap,
+    productsCatalog,
+  } = input;
   const referrerUid = (order.referredByUserId || '').trim();
   if (
     !referrerUid ||
@@ -827,7 +1114,7 @@ export async function creditOrderReferralCommission(input: {
     referrerUid === order.userId ||
     orderInr <= 0
   ) {
-    return 0;
+    return { commissionInr: 0 };
   }
 
   const effectivePercent = programEnabled ? Math.max(0, commissionPercent) : 0;
@@ -837,7 +1124,7 @@ export async function creditOrderReferralCommission(input: {
       : 0;
   const summaryRef = doc(db, 'users', referrerUid, 'wallet', 'summary');
   const referrerDocSnap = await getDoc(doc(db, 'users', referrerUid));
-  if (!referrerDocSnap.exists()) return 0;
+  if (!referrerDocSnap.exists()) return { commissionInr: 0 };
   const rd = referrerDocSnap.data();
 
   const summarySnap = await getDoc(summaryRef);
@@ -854,6 +1141,15 @@ export async function creditOrderReferralCommission(input: {
   );
   const refRecSnap = await getDoc(referralRecordRef);
 
+  const primaryItem =
+    order.items.find((it) => it.pricePkr > 0) || order.items[0];
+  const lastProductId = primaryItem?.productId
+    ? clampStr(primaryItem.productId, 128)
+    : '';
+  const lastProductTitle = primaryItem?.title
+    ? clampStr(primaryItem.title, 140)
+    : '';
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'orders', order.id), {
     referralCommissionInr: commissionInr,
@@ -863,7 +1159,7 @@ export async function creditOrderReferralCommission(input: {
 
   if (refRecSnap.exists()) {
     const existingRec = refRecSnap.data();
-    batch.update(referralRecordRef, {
+    const updatePayload: Record<string, unknown> = {
       ordersCount: Math.max(0, Math.round(Number(existingRec.ordersCount) || 0)) + 1,
       totalOrderInr:
         Math.round(((Number(existingRec.totalOrderInr) || 0) + orderInr) * 100) /
@@ -873,7 +1169,10 @@ export async function creditOrderReferralCommission(input: {
           ((Number(existingRec.totalCommissionInr) || 0) + commissionInr) * 100
         ) / 100,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (lastProductId) updatePayload.lastProductId = lastProductId;
+    if (lastProductTitle) updatePayload.lastProductTitle = lastProductTitle;
+    batch.update(referralRecordRef, updatePayload);
   } else {
     const safeCode = normalizeReferralCode(
       order.referredByCode || String(rd.username || '') || 'member'
@@ -892,6 +1191,8 @@ export async function creditOrderReferralCommission(input: {
     if (order.buyerUsername) {
       recPayload.referredUsername = clampStr(order.buyerUsername, 40);
     }
+    if (lastProductId) recPayload.lastProductId = lastProductId;
+    if (lastProductTitle) recPayload.lastProductTitle = lastProductTitle;
     batch.set(referralRecordRef, recPayload);
   }
 
@@ -935,7 +1236,25 @@ export async function creditOrderReferralCommission(input: {
   }
 
   await batch.commit();
-  return commissionInr;
+
+  let unlockedRewardTitle: string | undefined;
+  try {
+    unlockedRewardTitle = await maybeGrantReferralFreePredictor({
+      referrerUid,
+      referrerData: rd,
+      currentOrder: order,
+      primaryItem,
+      rewardEnabled,
+      requiredInvites: rewardRequiredInvites,
+      requiredBuyers: rewardRequiredBuyers,
+      deliverablesMap,
+      productsCatalog,
+    });
+  } catch {
+    // Do not fail commission/order approval if auto-reward creation encounters a transient error
+  }
+
+  return { commissionInr, unlockedRewardTitle };
 }
 
 export async function debitWalletForApprovedOrder(input: {

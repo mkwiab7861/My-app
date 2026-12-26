@@ -171,7 +171,7 @@ service cloud.firestore {
         data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
         data.items[0] is map &&
         data.status in ['Pending Verification', 'Verified / Approved'] &&
-        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 42)) &&
         (!('referredByUserId' in data) || isValidId(data.referredByUserId)) &&
         (!('referralCommissionInr' in data) || (data.referralCommissionInr is number && data.referralCommissionInr >= 0)) &&
         (!('referralCredited' in data) || data.referralCredited is bool) &&
@@ -314,16 +314,23 @@ service cloud.firestore {
     }
 
     function isValidReferralCode(code) {
-      return code is string && code.size() >= 3 && code.size() <= 30 && code.matches('^[a-z0-9_.]+$');
+      return code is string && code.size() >= 3 && code.size() <= 42 && code.matches('^[a-z0-9_.]+$');
     }
 
     function isValidReferralSettings(data) {
       return data.keys().hasAll(['enabled', 'commissionPercent', 'minDepositInr', 'minWithdrawInr', 'updatedAt']) &&
-        data.keys().hasOnly(['enabled', 'commissionPercent', 'minDepositInr', 'minWithdrawInr', 'publicSiteUrl', 'note', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'enabled', 'commissionPercent', 'minDepositInr', 'minWithdrawInr',
+          'rewardEnabled', 'rewardRequiredInvites', 'rewardRequiredBuyers',
+          'publicSiteUrl', 'note', 'updatedAt'
+        ]) &&
         data.enabled is bool &&
         data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
         data.minDepositInr is number && data.minDepositInr >= 1 && data.minDepositInr <= 100000 &&
         data.minWithdrawInr is number && data.minWithdrawInr >= 1 && data.minWithdrawInr <= 100000 &&
+        (!('rewardEnabled' in data) || data.rewardEnabled is bool) &&
+        (!('rewardRequiredInvites' in data) || (data.rewardRequiredInvites is int && data.rewardRequiredInvites >= 1 && data.rewardRequiredInvites <= 100)) &&
+        (!('rewardRequiredBuyers' in data) || (data.rewardRequiredBuyers is int && data.rewardRequiredBuyers >= 1 && data.rewardRequiredBuyers <= 50)) &&
         (!('publicSiteUrl' in data) || (data.publicSiteUrl is string && data.publicSiteUrl.size() <= 240)) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
         data.updatedAt == request.time;
@@ -345,7 +352,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'referredUserId', 'referredUsername', 'referredName', 'referralCode', 'referrerUserId',
-          'ordersCount', 'totalOrderInr', 'totalCommissionInr', 'joinedAt', 'updatedAt'
+          'ordersCount', 'totalOrderInr', 'totalCommissionInr',
+          'lastProductId', 'lastProductTitle', 'joinedAt', 'updatedAt'
         ]) &&
         isValidId(data.referredUserId) &&
         (!('referredUsername' in data) || (data.referredUsername is string && data.referredUsername.size() <= 40)) &&
@@ -355,6 +363,8 @@ service cloud.firestore {
         data.ordersCount is int && data.ordersCount >= 0 &&
         data.totalOrderInr is number && data.totalOrderInr >= 0 &&
         data.totalCommissionInr is number && data.totalCommissionInr >= 0 &&
+        (!('lastProductId' in data) || (data.lastProductId is string && data.lastProductId.size() <= 128)) &&
+        (!('lastProductTitle' in data) || (data.lastProductTitle is string && data.lastProductTitle.size() <= 140)) &&
         data.joinedAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -502,22 +512,31 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == orderId &&
-        incoming().paymentMethod in ['NayaPay', 'PhonePe', 'USDT', 'Wallet'] &&
-        incoming().status == 'Pending Verification' &&
         incoming().createdAt == request.time &&
-        (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&
-        (!('referralCredited' in incoming()) || incoming().referralCredited == false) &&
-        (!('referralCommissionInr' in incoming()) || incoming().referralCommissionInr == 0) &&
-        (!('referredByUserId' in incoming()) || incoming().referredByUserId != incoming().userId) &&
         (
-          (isSignedIn() && incoming().userId == request.auth.uid &&
-            exists(/databases/$(database)/documents/users/$(incoming().userId))) ||
-          (isVaultId(incoming().userId) &&
-            orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$') &&
-            exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
-            existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/order_refs/$(orderId))) ||
-          (isGuestId(incoming().userId) &&
-            orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$'))
+          (
+            isAdmin() &&
+            incoming().status == 'Verified / Approved' &&
+            exists(/databases/$(database)/documents/users/$(incoming().userId))
+          ) ||
+          (
+            incoming().paymentMethod in ['NayaPay', 'PhonePe', 'USDT', 'Wallet'] &&
+            incoming().status == 'Pending Verification' &&
+            (!('downloadUrl' in incoming().items[0]) || incoming().items[0].downloadUrl == '') &&
+            (!('referralCredited' in incoming()) || incoming().referralCredited == false) &&
+            (!('referralCommissionInr' in incoming()) || incoming().referralCommissionInr == 0) &&
+            (!('referredByUserId' in incoming()) || incoming().referredByUserId != incoming().userId) &&
+            (
+              (isSignedIn() && incoming().userId == request.auth.uid &&
+                exists(/databases/$(database)/documents/users/$(incoming().userId))) ||
+              (isVaultId(incoming().userId) &&
+                orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$') &&
+                exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+                existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/order_refs/$(orderId))) ||
+              (isGuestId(incoming().userId) &&
+                orderId.matches('^ORD-[0-9]{6}-[a-f0-9]{8}$'))
+            )
+          )
         );
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == existing().id &&
@@ -587,6 +606,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/users/$(userId)) &&
           existsAfter(/databases/$(database)/documents/orders/$(orderId)) &&
           (
+            isAdmin() ||
             (isSignedIn() && request.auth.uid == userId) ||
             isVaultId(userId)
           );
@@ -676,7 +696,8 @@ service cloud.firestore {
           incoming().referralCode == existing().referralCode &&
           incoming().joinedAt == existing().joinedAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'ordersCount', 'totalOrderInr', 'totalCommissionInr', 'updatedAt'
+            'ordersCount', 'totalOrderInr', 'totalCommissionInr',
+            'lastProductId', 'lastProductTitle', 'updatedAt'
           ]);
         allow delete: if isAdmin();
       }

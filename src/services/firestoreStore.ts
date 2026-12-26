@@ -927,7 +927,7 @@ export async function registerMemberWithPassword(input: {
     .toLowerCase()
     .replace(/^@+/, '')
     .replace(/[^a-z0-9_.]/g, '')
-    .slice(0, 30);
+    .slice(0, 42);
   const rawRefUid = clampStr(input.referral?.referrerUserId, 128);
   const rawRefName = clampStr(input.referral?.referrerName || rawRefCode, 60);
   const validRef =
@@ -1503,7 +1503,7 @@ export async function createOrderInFirestore(
     ) {
       orderDoc.paymentScreenshotUrl = rawProof;
     }
-    const cleanRefCode = clampStr(payload.referredByCode, 40).toLowerCase();
+    const cleanRefCode = clampStr(payload.referredByCode, 42).toLowerCase();
     const cleanRefUid = clampStr(payload.referredByUserId, 128);
     if (cleanRefCode && cleanRefUid && cleanRefUid !== uid) {
       orderDoc.referredByCode = cleanRefCode;

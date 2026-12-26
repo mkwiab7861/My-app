@@ -495,9 +495,78 @@ export function AdminWalletAndReferralTab({
           </div>
         </div>
 
+        {/* Automatic Free Predictor Reward Goal */}
+        <div className="rounded-xl bg-cyan-50/60 border border-cyan-200/80 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display font-semibold text-sm text-slate-900">
+                Auto Free Predictor Challenge
+              </h3>
+              <p className="text-[11px] text-slate-600">
+                When a member hits both goals, the bought predictor unlocks automatically FREE in their My Orders.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.rewardEnabled !== false}
+                onChange={(e) =>
+                  setDraft({ ...draft, rewardEnabled: e.target.checked })
+                }
+                className="w-4 h-4 accent-cyan-600 rounded"
+              />
+              <span>Reward Enabled</span>
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Required Team Invites
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={draft.rewardRequiredInvites ?? 5}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    rewardRequiredInvites: Math.min(
+                      100,
+                      Math.max(1, Number(e.target.value) || 1)
+                    ),
+                  })
+                }
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-cyan-200 bg-white focus:border-cyan-600 focus:outline-none text-sm font-mono font-semibold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Required Paid Buyers (From Team)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={draft.rewardRequiredBuyers ?? 2}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    rewardRequiredBuyers: Math.min(
+                      50,
+                      Math.max(1, Number(e.target.value) || 1)
+                    ),
+                  })
+                }
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-cyan-200 bg-white focus:border-cyan-600 focus:outline-none text-sm font-mono font-semibold tabular-nums"
+              />
+            </div>
+          </div>
+        </div>
+
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1.5">
-            Netlify / Public Store URL (For Product &amp; Referral Links)
+            Cloudflare / Public Store URL (For Product &amp; Referral Links)
           </label>
           <input
             type="text"

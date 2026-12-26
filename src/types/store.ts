@@ -304,6 +304,9 @@ export interface ReferralSettings {
   commissionPercent: number;
   minDepositInr: number;
   minWithdrawInr: number;
+  rewardEnabled?: boolean;
+  rewardRequiredInvites?: number;
+  rewardRequiredBuyers?: number;
   publicSiteUrl?: string;
   note?: string;
   updatedAt?: string;
@@ -325,6 +328,8 @@ export interface ReferralRecord {
   ordersCount: number;
   totalOrderInr: number;
   totalCommissionInr: number;
+  lastProductId?: string;
+  lastProductTitle?: string;
   joinedAt: string;
   updatedAt?: string;
 }

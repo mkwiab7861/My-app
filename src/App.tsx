@@ -11,6 +11,7 @@ import {
   Headphones,
   Search,
   ShoppingBag,
+  Trophy,
   X,
 } from 'lucide-react';
 import { AuthModal, PasscodeModal } from './components/AuthAndPasscodeModals';
@@ -1269,7 +1270,7 @@ export default function App() {
     [isCloudSeeded, isAdminAccount, showToast]
   );
 
-  const shareRefCode = !isAdminAccount && user?.username ? user.username : null;
+  const shareRefCode = !isAdminAccount && user?.id ? user.id : null;
   const handleShareProduct = useCallback(
     (prod: Product) => {
       const url = buildProductShareUrl({
@@ -1563,6 +1564,7 @@ export default function App() {
         products
       );
       let bonusCredited = 0;
+      let unlockedRewardTitle: string | undefined;
       if (
         nextStatus === 'Verified / Approved' &&
         order.referredByUserId &&
@@ -1573,19 +1575,28 @@ export default function App() {
             order.totalPkr,
             paymentSettings.pkrPerInrRate
           );
-          bonusCredited = await creditOrderReferralCommission({
+          const result = await creditOrderReferralCommission({
             order,
             orderInr,
             commissionPercent: referralSettings.commissionPercent,
             programEnabled: referralSettings.enabled,
+            rewardEnabled: referralSettings.rewardEnabled !== false,
+            rewardRequiredInvites: referralSettings.rewardRequiredInvites || 5,
+            rewardRequiredBuyers: referralSettings.rewardRequiredBuyers || 2,
+            deliverablesMap: adminDeliverables,
+            productsCatalog: products,
           });
+          bonusCredited = result.commissionInr;
+          unlockedRewardTitle = result.unlockedRewardTitle;
         } catch {
           // Do not fail order approval if optional referral credit hits a transient error
         }
       }
       showToast(
         nextStatus === 'Verified / Approved'
-          ? bonusCredited > 0
+          ? unlockedRewardTitle
+            ? `Order ${order.id} approved · FREE "${unlockedRewardTitle}" unlocked for referrer!`
+            : bonusCredited > 0
             ? `Order ${order.id} approved · ₹${bonusCredited} referral bonus credited!`
             : walletDebited
             ? `Order ${order.id} approved — wallet debited & link unlocked`
@@ -1743,6 +1754,52 @@ export default function App() {
                   <FlashCountdown endsAt={storeSettings.liveOfferEndsAt} />
                 </div>
               )}
+
+            {(referralSettings.rewardEnabled !== false || activeReferral) && (
+              <div className="rounded-xl border border-amber-300/60 bg-gradient-to-r from-slate-950 via-slate-900 to-teal-950 px-3 py-2 sm:px-4 sm:py-2.5 text-white flex flex-wrap items-center justify-between gap-2 shadow-xs">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-7 h-7 rounded-lg bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0">
+                    <Trophy className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
+                      Invite{' '}
+                      <span className="text-cyan-300">
+                        {referralSettings.rewardRequiredInvites || 5} Friends
+                      </span>{' '}
+                      ·{' '}
+                      <span className="text-amber-300">
+                        {referralSettings.rewardRequiredBuyers || 2} Buy
+                      </span>{' '}
+                      → Get Predictor <span className="text-emerald-300">FREE!</span>
+                    </p>
+                    {activeReferral && !user && (
+                      <p className="text-[11px] text-emerald-300 truncate">
+                        Invited by {activeReferral.referrerName} — Sign up free to join their team
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {activeReferral && !user && (
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="min-h-[34px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold transition-colors"
+                    >
+                      Join Free
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('wallet')}
+                    className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold transition-colors"
+                  >
+                    {user ? 'My UID & Link' : 'Get Free'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Filter & Search Toolbar */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3">
@@ -1922,9 +1979,11 @@ export default function App() {
               storeSettings={storeSettings}
               pkrPerInrRate={paymentSettings.pkrPerInrRate}
               publicSiteUrl={referralSettings.publicSiteUrl}
+              referralSettings={referralSettings}
               shareReferralCode={shareRefCode}
               isWishlisted={wishlistIds.includes(selectedProduct.id)}
               onToggleWishlist={handleToggleWishlist}
+              onOpenReferral={() => navigateTo('wallet')}
               onBack={() => navigateTo('catalog')}
               onBuyNow={handleBuyNow}
               onAddToCart={handleAddToCart}
@@ -2003,10 +2062,12 @@ export default function App() {
               walletSummary={walletSummary}
               transactions={userWalletTxs}
               myReferrals={myReferrals}
+              userOrders={userOrders}
               referralSettings={referralSettings}
               paymentSettings={paymentSettings}
               onBackToCatalog={() => navigateTo('catalog')}
               onOpenAuth={() => setAuthModalOpen(true)}
+              onOpenOrders={() => navigateTo('orders')}
               onCopyText={handleCopyText}
               onNotify={showToast}
             />
