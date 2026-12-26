@@ -566,7 +566,7 @@ export function AdminWalletAndReferralTab({
 
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1.5">
-            Cloudflare / Public Store URL (For Product &amp; Referral Links)
+            Blogger / Public Store URL (For Product &amp; Referral Links)
           </label>
           <input
             type="text"
@@ -576,11 +576,11 @@ export function AdminWalletAndReferralTab({
             onChange={(e) =>
               setDraft({ ...draft, publicSiteUrl: e.target.value })
             }
-            placeholder="https://your-store.netlify.app"
+            placeholder="https://wingopredictorpropkr.blogspot.com/2026/12/expert-store.html"
             className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-violet-600 focus:outline-none text-xs sm:text-sm font-mono"
           />
           <p className="mt-1 text-[11px] text-slate-500">
-            Apna Netlify domain yahan paste karein (e.g. <span className="font-mono">https://your-store.netlify.app</span>) — har product ka alag share link aur har referral link isi Netlify URL se banega.
+            Har product ka direct link (<span className="font-mono">?p=PRODUCT_ID</span>) aur har member ka referral link (<span className="font-mono">?ref=UID</span>) isi Blogger URL ke sath khud banega. Khali chhorne par bhi yehi Blogger link default use hoga.
           </p>
         </div>
 

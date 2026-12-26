@@ -31,9 +31,9 @@ import {
   WalletTransaction,
 } from '../types/store';
 import {
+  buildReferralShareUrl,
   ensureReferralCodeForUser,
   ensureWalletSummaryInitialized,
-  resolvePublicSiteBaseUrl,
   submitDepositRequest,
   submitWithdrawRequest,
 } from '../services/walletStore';
@@ -139,8 +139,10 @@ export function WalletAndReferralView({
 
   const referralLink = useMemo(() => {
     if (!effectiveRefCode) return '';
-    const base = resolvePublicSiteBaseUrl(referralSettings.publicSiteUrl);
-    return `${base}/?ref=${encodeURIComponent(effectiveRefCode)}`;
+    return buildReferralShareUrl({
+      configuredSiteUrl: referralSettings.publicSiteUrl,
+      referralCode: effectiveRefCode,
+    });
   }, [effectiveRefCode, referralSettings.publicSiteUrl]);
 
   const inrRate =

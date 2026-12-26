@@ -954,7 +954,16 @@ export default function App() {
       /\/+$/,
       ''
     );
-    const defaultImage = `${base}/og-image.jpg`;
+    const originBase = (() => {
+      try {
+        return typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : new URL(base).origin;
+      } catch {
+        return base;
+      }
+    })();
+    const defaultImage = `${originBase}/og-image.jpg`;
     const brandName =
       !storeSettings.storeName || /asif\s*wingo/i.test(storeSettings.storeName)
         ? 'Expert Store'
@@ -981,7 +990,7 @@ export default function App() {
       const pageImage = /^https?:\/\//i.test(rawImg)
         ? rawImg
         : rawImg.startsWith('/') && !rawImg.startsWith('//')
-        ? `${base}${rawImg}`
+        ? `${originBase}${rawImg}`
         : defaultImage;
 
       document.title = pageTitle;

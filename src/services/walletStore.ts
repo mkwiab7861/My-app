@@ -33,7 +33,7 @@ import { isVaultUserId } from './firestoreStore';
 const REFERRAL_STORAGE_KEY = 'awe_referral_code_v1';
 
 export const DEFAULT_PUBLIC_SITE_URL =
-  'https://ais-pre-nn2bqexprnzybihcm443ig-1039254637113.asia-east1.run.app';
+  'https://wingopredictorpropkr.blogspot.com/2026/12/expert-store.html';
 
 export const DEFAULT_REFERRAL_SETTINGS: ReferralSettings = {
   enabled: true,
@@ -43,7 +43,7 @@ export const DEFAULT_REFERRAL_SETTINGS: ReferralSettings = {
   rewardEnabled: true,
   rewardRequiredInvites: 5,
   rewardRequiredBuyers: 2,
-  publicSiteUrl: '',
+  publicSiteUrl: DEFAULT_PUBLIC_SITE_URL,
   note: 'Share your personal referral link. Invite 5 friends and when 2 of them buy any predictor through your link, you automatically unlock that predictor FREE in My Orders — plus earn commission on every verified purchase!',
 };
 
@@ -74,16 +74,57 @@ function sanitizePublicSiteUrl(raw?: string): string {
   }
 }
 
+function isLegacyNetlifyUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase().endsWith('.netlify.app');
+  } catch {
+    return false;
+  }
+}
+
 export function resolvePublicSiteBaseUrl(configuredUrl?: string): string {
   const fromConfig = sanitizePublicSiteUrl(configuredUrl);
-  if (fromConfig) return fromConfig;
-
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    const fromWindow = sanitizePublicSiteUrl(window.location.origin);
-    if (fromWindow) return fromWindow;
-  }
+  if (fromConfig && !isLegacyNetlifyUrl(fromConfig)) return fromConfig;
 
   return DEFAULT_PUBLIC_SITE_URL;
+}
+
+function appendQueryParams(baseUrl: string, params: URLSearchParams): string {
+  const clean = baseUrl.trim().replace(/\/+$/, '');
+  const qs = params.toString();
+  if (!qs) return clean;
+
+  if (clean.includes('?')) {
+    return `${clean}&${qs}`;
+  }
+
+  try {
+    const parsed = new URL(clean);
+    const hasFileExt = /\.(html?|php|aspx?|jsp)$/i.test(parsed.pathname);
+    if (hasFileExt || (parsed.pathname && parsed.pathname !== '/')) {
+      return `${clean}?${qs}`;
+    }
+  } catch {
+    if (/\.(html?|php|aspx?|jsp)$/i.test(clean)) {
+      return `${clean}?${qs}`;
+    }
+  }
+
+  return `${clean}/?${qs}`;
+}
+
+export function buildReferralShareUrl(input: {
+  configuredSiteUrl?: string;
+  referralCode?: string | null;
+}): string {
+  const base = resolvePublicSiteBaseUrl(input.configuredSiteUrl);
+  const params = new URLSearchParams();
+  const ref = normalizeReferralCode(input.referralCode || '');
+  if (ref.length >= 3) {
+    params.set('ref', ref);
+  }
+  return appendQueryParams(base, params);
 }
 
 export function buildProductShareUrl(input: {
@@ -91,14 +132,14 @@ export function buildProductShareUrl(input: {
   configuredSiteUrl?: string;
   referralCode?: string | null;
 }): string {
-  const base = resolvePublicSiteBaseUrl(input.configuredSiteUrl).replace(/\/+$/, '');
+  const base = resolvePublicSiteBaseUrl(input.configuredSiteUrl);
   const params = new URLSearchParams();
   params.set('p', input.productId.trim());
   const ref = normalizeReferralCode(input.referralCode || '');
   if (ref.length >= 3) {
     params.set('ref', ref);
   }
-  return `${base}/?${params.toString()}`;
+  return appendQueryParams(base, params);
 }
 
 function randomHex(byteCount: number): string {

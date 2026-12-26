@@ -2264,7 +2264,7 @@ export function AdminPanel({
                             }, 1800);
                           }}
                           aria-label={`Copy share link for ${p.title}`}
-                          title="Copy Netlify product link"
+                          title="Copy Blogger product link"
                           className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border transition-colors ${
                             copiedProdLinkId === p.id
                               ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
