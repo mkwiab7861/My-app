@@ -77,6 +77,7 @@ import {
 } from '../utils/storage';
 import { checkOrderAlertStatus } from '../utils/orderAlerts';
 import { AdminSupportInbox } from './AdminSupportInbox';
+import { AdminTelegramBotTab } from './AdminTelegramBotTab';
 import { AdminWalletAndReferralTab } from './AdminWalletAndReferralTab';
 import { PaymentQrBox } from './PaymentQrBox';
 import {
@@ -117,6 +118,7 @@ type AdminTab =
   | 'orders'
   | 'wallet'
   | 'support'
+  | 'telegram'
   | 'analytics'
   | 'members'
   | 'products'
@@ -734,6 +736,7 @@ export function AdminPanel({
                   ? `Support (${unreadSupportCount} New)`
                   : `Support (${supportTickets.length})`,
             },
+            { id: 'telegram', label: 'Telegram Bot' },
             { id: 'analytics', label: 'Views & Clicks' },
             { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
@@ -779,6 +782,14 @@ export function AdminPanel({
       {/* TAB: CUSTOMER SUPPORT INBOX */}
       {activeTab === 'support' && (
         <AdminSupportInbox tickets={supportTickets} onNotify={onNotify} />
+      )}
+
+      {/* TAB: TELEGRAM BOT AUTO-SENDER */}
+      {activeTab === 'telegram' && (
+        <AdminTelegramBotTab
+          defaultStoreUrl={referralSettings.publicSiteUrl}
+          onNotify={onNotify}
+        />
       )}
 
       {/* TAB 1: ANALYTICS (ADMIN-ONLY) */}

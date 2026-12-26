@@ -56,6 +56,7 @@ const ogProductCache = new Map<
 function loadFirebaseConfigForOg(): {
   projectId: string;
   databaseId: string;
+  apiKey: string;
 } | null {
   try {
     const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
@@ -63,11 +64,13 @@ function loadFirebaseConfigForOg(): {
     const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
       projectId?: string;
       firestoreDatabaseId?: string;
+      apiKey?: string;
     };
     if (!raw.projectId || !raw.firestoreDatabaseId) return null;
     return {
       projectId: raw.projectId,
       databaseId: raw.firestoreDatabaseId,
+      apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
     };
   } catch {
     return null;
@@ -75,6 +78,526 @@ function loadFirebaseConfigForOg(): {
 }
 
 const FIREBASE_OG_CFG = loadFirebaseConfigForOg();
+
+// --- Server-Side Telegram Bot Auto-Sender ---
+const DEFAULT_BLOGGER_STORE_URL =
+  'https://wingopredictorpropkr.blogspot.com/2026/12/expert-store.html';
+const TELEGRAM_TOKEN_PATTERN = /^\d{6,14}:[A-Za-z0-9_-]{25,64}$/;
+const TELEGRAM_SCHEDULER_TICK_MS = 60 * 1000;
+const TELEGRAM_MAX_SUBSCRIBERS = 5000;
+
+interface TelegramSubscriber {
+  chatId: number;
+  firstName: string;
+  username: string;
+  joinedAt: number;
+  lastSentAt: number;
+  sendCount: number;
+}
+
+interface TelegramBotConfigState {
+  enabled: boolean;
+  targetUrl: string;
+  buttonText: string;
+  welcomeMessage: string;
+  hourlyMessage: string;
+  intervalMinutes: number;
+}
+
+const telegramState: {
+  panelToken: string;
+  tokenSource: 'none' | 'env' | 'panel';
+  botUsername: string;
+  botFirstName: string;
+  config: TelegramBotConfigState;
+  subscribers: Map<number, TelegramSubscriber>;
+  updateOffset: number;
+  pollingBusy: boolean;
+  schedulerBusy: boolean;
+  webhookClearedForToken: string;
+  totalSent: number;
+  lastPollAt: number | null;
+  lastBroadcastAt: number | null;
+  lastError: string;
+  pollLoopActive: boolean;
+  pollLoopRunId: number;
+  schedulerTimer: ReturnType<typeof setInterval> | null;
+} = {
+  panelToken: '',
+  tokenSource: 'none',
+  botUsername: '',
+  botFirstName: '',
+  config: {
+    enabled: false,
+    targetUrl: DEFAULT_BLOGGER_STORE_URL,
+    buttonText: 'Open Expert Store',
+    welcomeMessage:
+      'Welcome to Expert Store! Tap the button below to access our latest tools, APKs, PDFs, and VIP predictors.',
+    hourlyMessage:
+      'Expert Store Live Link! Tap below anytime to check our latest predictors, HTML files, and offers.',
+    intervalMinutes: 60,
+  },
+  subscribers: new Map<number, TelegramSubscriber>(),
+  updateOffset: 0,
+  pollingBusy: false,
+  schedulerBusy: false,
+  webhookClearedForToken: '',
+  totalSent: 0,
+  lastPollAt: null,
+  lastBroadcastAt: null,
+  lastError: '',
+  pollLoopActive: false,
+  pollLoopRunId: 0,
+  schedulerTimer: null,
+};
+
+function getActiveTelegramToken(): string {
+  if (telegramState.panelToken && TELEGRAM_TOKEN_PATTERN.test(telegramState.panelToken)) {
+    telegramState.tokenSource = 'panel';
+    return telegramState.panelToken;
+  }
+  const envToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  if (envToken && TELEGRAM_TOKEN_PATTERN.test(envToken)) {
+    telegramState.tokenSource = 'env';
+    return envToken;
+  }
+  telegramState.tokenSource = 'none';
+  return '';
+}
+
+function maskTelegramToken(token: string): string {
+  if (!token) return '';
+  const sep = token.indexOf(':');
+  if (sep < 0) return '••••••';
+  const idPart = token.slice(0, sep);
+  const tail = token.slice(-4);
+  return `${idPart}:••••${tail}`;
+}
+
+function sanitizeTelegramTargetUrl(raw: unknown): string {
+  const s = cleanText(raw, 400);
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString().slice(0, 400);
+  } catch {
+    return '';
+  }
+}
+
+async function callTelegramApi<T = unknown>(
+  token: string,
+  method: string,
+  body?: Record<string, unknown>,
+  timeoutMs = 10000
+): Promise<{ ok: boolean; status: number; result?: T; description?: string }> {
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      result?: T;
+      description?: string;
+    };
+    return {
+      ok: Boolean(resp.ok && json.ok),
+      status: resp.status,
+      result: json.result,
+      description: typeof json.description === 'string' ? json.description : undefined,
+    };
+  } catch {
+    return { ok: false, status: 0, description: 'Network request to Telegram failed.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendTelegramStoreMessage(
+  token: string,
+  chatId: number,
+  text: string
+): Promise<{ ok: boolean; blocked: boolean; error?: string }> {
+  const targetUrl = sanitizeTelegramTargetUrl(
+    telegramState.config.targetUrl || DEFAULT_BLOGGER_STORE_URL
+  );
+  const buttonText =
+    cleanText(telegramState.config.buttonText, 48) || 'Open Expert Store';
+  const baseText = (text || telegramState.config.welcomeMessage).trim();
+
+  const payload: Record<string, unknown> = {
+    chat_id: chatId,
+    text: baseText.slice(0, 3800),
+    disable_web_page_preview: true,
+  };
+  if (targetUrl) {
+    payload.reply_markup = {
+      inline_keyboard: [[{ text: `🛍️ ${buttonText}`, url: targetUrl }]],
+    };
+  }
+  const resp = await callTelegramApi(token, 'sendMessage', payload, 8000);
+  if (resp.ok) {
+    telegramState.totalSent += 1;
+    telegramState.lastError = '';
+    return { ok: true, blocked: false };
+  }
+  const errText = resp.description || 'Telegram sendMessage failed.';
+  const desc = errText.toLowerCase();
+  const blocked =
+    resp.status === 403 ||
+    desc.includes('blocked by the user') ||
+    desc.includes('chat not found') ||
+    desc.includes('deactivated');
+  if (!blocked) {
+    telegramState.lastError = `Send error: ${errText}`;
+  }
+  return { ok: false, blocked, error: errText };
+}
+
+async function pollTelegramUpdates(): Promise<void> {
+  if (!telegramState.config.enabled || telegramState.pollingBusy) return;
+  const token = getActiveTelegramToken();
+  if (!token) return;
+
+  telegramState.pollingBusy = true;
+  try {
+    if (telegramState.webhookClearedForToken !== token) {
+      const clearResp = await callTelegramApi(token, 'deleteWebhook', {
+        drop_pending_updates: false,
+      });
+      await callTelegramApi(token, 'setMyCommands', {
+        commands: [
+          { command: 'start', description: 'Open Expert Store & Get Link' },
+          { command: 'store', description: 'Get Direct Store Link' },
+          { command: 'link', description: 'Get Latest Store Link' },
+        ],
+      }).catch(() => undefined);
+      if (clearResp.ok) {
+        telegramState.webhookClearedForToken = token;
+      }
+    }
+
+    const res = await callTelegramApi<
+      Array<{
+        update_id: number;
+        message?: {
+          text?: string;
+          chat?: { id?: number; type?: string; first_name?: string; username?: string };
+        };
+        callback_query?: {
+          id?: string;
+          data?: string;
+          from?: { id?: number; first_name?: string; username?: string };
+          message?: {
+            chat?: { id?: number; type?: string };
+          };
+        };
+        my_chat_member?: {
+          chat?: { id?: number; type?: string; first_name?: string; username?: string };
+          new_chat_member?: { status?: string };
+        };
+      }>
+    >(
+      token,
+      'getUpdates',
+      {
+        offset: telegramState.updateOffset,
+        limit: 50,
+        timeout: 20,
+        allowed_updates: ['message', 'callback_query', 'my_chat_member'],
+      },
+      26000
+    );
+
+    telegramState.lastPollAt = Date.now();
+    if (!res.ok) {
+      telegramState.lastError = res.description || 'Could not poll Telegram updates.';
+      return;
+    }
+
+    const updates = Array.isArray(res.result) ? res.result : [];
+    for (const upd of updates) {
+      if (typeof upd.update_id === 'number' && upd.update_id >= telegramState.updateOffset) {
+        telegramState.updateOffset = upd.update_id + 1;
+      }
+
+      // Handle user tapping inline "Get Latest Link" button
+      if (upd.callback_query?.id) {
+        await callTelegramApi(token, 'answerCallbackQuery', {
+          callback_query_id: upd.callback_query.id,
+          text: 'Sending latest Expert Store link...',
+        }).catch(() => undefined);
+        const cbChat = upd.callback_query.message?.chat;
+        if (cbChat?.id && cbChat.type === 'private') {
+          const cbNow = Date.now();
+          const cbFirst = cleanText(upd.callback_query.from?.first_name, 60) || 'Member';
+          const cbUser = cleanText(upd.callback_query.from?.username, 40);
+          if (!telegramState.subscribers.has(cbChat.id) && telegramState.subscribers.size < TELEGRAM_MAX_SUBSCRIBERS) {
+            telegramState.subscribers.set(cbChat.id, {
+              chatId: cbChat.id,
+              firstName: cbFirst,
+              username: cbUser,
+              joinedAt: cbNow,
+              lastSentAt: 0,
+              sendCount: 0,
+            });
+          }
+          const cbRes = await sendTelegramStoreMessage(
+            token,
+            cbChat.id,
+            telegramState.config.welcomeMessage
+          );
+          const sub = telegramState.subscribers.get(cbChat.id);
+          if (cbRes.ok && sub) {
+            sub.lastSentAt = cbNow;
+            sub.sendCount += 1;
+          } else if (cbRes.blocked) {
+            telegramState.subscribers.delete(cbChat.id);
+          }
+        }
+        continue;
+      }
+
+      if (upd.my_chat_member?.chat?.id && upd.my_chat_member.chat.type === 'private') {
+        const cid = upd.my_chat_member.chat.id;
+        const memberStatus = upd.my_chat_member.new_chat_member?.status;
+        if (memberStatus === 'kicked' || memberStatus === 'left') {
+          telegramState.subscribers.delete(cid);
+        } else if (memberStatus === 'member') {
+          const existingSub = telegramState.subscribers.get(cid);
+          if (!existingSub && telegramState.subscribers.size < TELEGRAM_MAX_SUBSCRIBERS) {
+            telegramState.subscribers.set(cid, {
+              chatId: cid,
+              firstName: cleanText(upd.my_chat_member.chat.first_name, 60) || 'Member',
+              username: cleanText(upd.my_chat_member.chat.username, 40),
+              joinedAt: Date.now(),
+              lastSentAt: 0,
+              sendCount: 0,
+            });
+          }
+        }
+      }
+
+      const msg = upd.message;
+      if (!msg?.chat?.id || msg.chat.type !== 'private') continue;
+
+      const chatId = msg.chat.id;
+      const firstName = cleanText(msg.chat.first_name, 60) || 'Member';
+      const username = cleanText(msg.chat.username, 40);
+      const rawText = (typeof msg.text === 'string' ? msg.text : '').trim().toLowerCase();
+      const now = Date.now();
+
+      const existing = telegramState.subscribers.get(chatId);
+      const isTriggerCommand =
+        !existing ||
+        rawText === '/start' ||
+        rawText.startsWith('/start ') ||
+        rawText === '/store' ||
+        rawText === '/link' ||
+        rawText === '/menu' ||
+        rawText === 'start' ||
+        rawText === 'store' ||
+        rawText === 'link' ||
+        rawText === 'open' ||
+        rawText === 'hi' ||
+        rawText === 'hello';
+
+      if (!existing && telegramState.subscribers.size < TELEGRAM_MAX_SUBSCRIBERS) {
+        telegramState.subscribers.set(chatId, {
+          chatId,
+          firstName,
+          username,
+          joinedAt: now,
+          lastSentAt: 0,
+          sendCount: 0,
+        });
+      } else if (existing) {
+        existing.firstName = firstName;
+        existing.username = username;
+      }
+
+      if (isTriggerCommand) {
+        const sendRes = await sendTelegramStoreMessage(
+          token,
+          chatId,
+          telegramState.config.welcomeMessage
+        );
+        const sub = telegramState.subscribers.get(chatId);
+        if (sendRes.ok && sub) {
+          sub.lastSentAt = now;
+          sub.sendCount += 1;
+        } else if (sendRes.blocked) {
+          telegramState.subscribers.delete(chatId);
+        }
+      }
+    }
+  } finally {
+    telegramState.pollingBusy = false;
+  }
+}
+
+async function runTelegramHourlyScheduler(): Promise<void> {
+  if (!telegramState.config.enabled || telegramState.schedulerBusy) return;
+  const token = getActiveTelegramToken();
+  if (!token || telegramState.subscribers.size === 0) return;
+
+  const intervalMs =
+    Math.max(1, Math.min(1440, telegramState.config.intervalMinutes)) * 60 * 1000;
+  const now = Date.now();
+
+  telegramState.schedulerBusy = true;
+  try {
+    let sentThisTick = 0;
+    for (const [chatId, sub] of Array.from(telegramState.subscribers.entries())) {
+      if (now - sub.lastSentAt < intervalMs) continue;
+      const sendRes = await sendTelegramStoreMessage(
+        token,
+        chatId,
+        telegramState.config.hourlyMessage
+      );
+      if (sendRes.ok) {
+        sub.lastSentAt = Date.now();
+        sub.sendCount += 1;
+        sentThisTick += 1;
+      } else if (sendRes.blocked) {
+        telegramState.subscribers.delete(chatId);
+      }
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    if (sentThisTick > 0) {
+      telegramState.lastBroadcastAt = Date.now();
+    }
+  } finally {
+    telegramState.schedulerBusy = false;
+  }
+}
+
+async function runTelegramPollLoop(runId: number): Promise<void> {
+  while (telegramState.pollLoopActive && telegramState.pollLoopRunId === runId) {
+    if (!telegramState.config.enabled || !getActiveTelegramToken()) break;
+    await pollTelegramUpdates();
+    if (!telegramState.pollLoopActive || telegramState.pollLoopRunId !== runId) break;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+}
+
+function syncTelegramTimers(): void {
+  const token = getActiveTelegramToken();
+  const shouldRun = Boolean(telegramState.config.enabled && token);
+
+  if (shouldRun) {
+    if (!telegramState.pollLoopActive) {
+      telegramState.pollLoopActive = true;
+      telegramState.pollLoopRunId += 1;
+      void runTelegramPollLoop(telegramState.pollLoopRunId);
+    }
+    if (!telegramState.schedulerTimer) {
+      telegramState.schedulerTimer = setInterval(() => {
+        void runTelegramHourlyScheduler();
+      }, TELEGRAM_SCHEDULER_TICK_MS);
+    }
+  } else {
+    telegramState.pollLoopActive = false;
+    telegramState.pollLoopRunId += 1;
+    if (telegramState.schedulerTimer) {
+      clearInterval(telegramState.schedulerTimer);
+      telegramState.schedulerTimer = null;
+    }
+  }
+}
+
+function buildTelegramStatusPayload() {
+  const token = getActiveTelegramToken();
+  const subscribersList = Array.from(telegramState.subscribers.values())
+    .sort((a, b) => b.joinedAt - a.joinedAt)
+    .slice(0, 50)
+    .map((s) => ({
+      chatId: String(s.chatId),
+      firstName: s.firstName,
+      username: s.username,
+      joinedAt: new Date(s.joinedAt).toISOString(),
+      lastSentAt: s.lastSentAt ? new Date(s.lastSentAt).toISOString() : null,
+      sendCount: s.sendCount,
+    }));
+
+  return {
+    hasToken: Boolean(token),
+    tokenPreview: maskTelegramToken(token),
+    tokenSource: telegramState.tokenSource,
+    botUsername: telegramState.botUsername,
+    botFirstName: telegramState.botFirstName,
+    running: Boolean(telegramState.config.enabled && token),
+    subscriberCount: telegramState.subscribers.size,
+    subscribers: subscribersList,
+    totalSent: telegramState.totalSent,
+    lastPollAt: telegramState.lastPollAt
+      ? new Date(telegramState.lastPollAt).toISOString()
+      : null,
+    lastBroadcastAt: telegramState.lastBroadcastAt
+      ? new Date(telegramState.lastBroadcastAt).toISOString()
+      : null,
+    lastError: telegramState.lastError,
+    config: telegramState.config,
+  };
+}
+
+async function verifyAdminBearerToken(req: Request): Promise<{ ok: boolean; error?: string }> {
+  const authHeader = String(req.headers.authorization || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const idToken = match ? match[1].trim() : '';
+  if (!idToken) {
+    return { ok: false, error: 'Owner sign-in required.' };
+  }
+  const apiKey = FIREBASE_OG_CFG?.apiKey || '';
+  if (!apiKey) {
+    return { ok: false, error: 'Server auth config missing.' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+        signal: controller.signal,
+      }
+    );
+    if (!resp.ok) {
+      return { ok: false, error: 'Invalid or expired owner session.' };
+    }
+    const json = (await resp.json()) as {
+      users?: Array<{
+        email?: string;
+        emailVerified?: boolean;
+        providerUserInfo?: Array<{ providerId?: string }>;
+      }>;
+    };
+    const u = json.users?.[0];
+    const email = (u?.email || '').trim().toLowerCase();
+    const isGoogle = Boolean(
+      u?.providerUserInfo?.some((p) => p.providerId === 'google.com')
+    );
+    const verified = Boolean(u?.emailVerified || isGoogle);
+    if (email !== DEFAULT_OWNER_EMAIL.toLowerCase() || !verified) {
+      return { ok: false, error: 'Only the verified store owner can manage the bot.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not verify owner session right now.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function readFsString(
   fields: Record<string, unknown>,
@@ -553,6 +1076,159 @@ async function startServer() {
   app.get('/api/order-alert/status', (_req: Request, res: Response) => {
     const cfg = getAlertConfig();
     res.json({ configured: cfg.configured });
+  });
+
+  // --- Admin-Only Telegram Bot Auto-Sender Routes ---
+  app.get('/api/telegram-bot/status', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ error: authCheck.error });
+      return;
+    }
+    res.json(buildTelegramStatusPayload());
+  });
+
+  app.post('/api/telegram-bot/config', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ error: authCheck.error });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+
+    if (rawToken) {
+      if (!TELEGRAM_TOKEN_PATTERN.test(rawToken)) {
+        res.status(400).json({ error: 'Invalid Telegram bot token format from @BotFather.' });
+        return;
+      }
+      const me = await callTelegramApi<{ username?: string; first_name?: string }>(
+        rawToken,
+        'getMe'
+      );
+      if (!me.ok || !me.result) {
+        res.status(400).json({
+          error: me.description || 'Telegram rejected this bot token. Check token from @BotFather.',
+        });
+        return;
+      }
+      telegramState.panelToken = rawToken;
+      telegramState.webhookClearedForToken = '';
+      telegramState.botUsername = cleanText(me.result.username, 60);
+      telegramState.botFirstName = cleanText(me.result.first_name, 80);
+      telegramState.lastError = '';
+    } else if (!getActiveTelegramToken()) {
+      res.status(400).json({ error: 'Please paste your Telegram Bot Token first.' });
+      return;
+    } else if (!telegramState.botUsername) {
+      const me = await callTelegramApi<{ username?: string; first_name?: string }>(
+        getActiveTelegramToken(),
+        'getMe'
+      );
+      if (me.ok && me.result) {
+        telegramState.botUsername = cleanText(me.result.username, 60);
+        telegramState.botFirstName = cleanText(me.result.first_name, 80);
+      }
+    }
+
+    const nextTargetUrl = sanitizeTelegramTargetUrl(
+      body.targetUrl !== undefined ? body.targetUrl : telegramState.config.targetUrl
+    );
+    if (!nextTargetUrl) {
+      res.status(400).json({ error: 'Enter a valid http:// or https:// store link URL.' });
+      return;
+    }
+
+    const rawInterval = Number(
+      body.intervalMinutes !== undefined
+        ? body.intervalMinutes
+        : telegramState.config.intervalMinutes
+    );
+    const intervalMinutes = Number.isFinite(rawInterval)
+      ? Math.max(1, Math.min(1440, Math.round(rawInterval)))
+      : 60;
+
+    telegramState.config = {
+      enabled:
+        typeof body.enabled === 'boolean'
+          ? body.enabled
+          : telegramState.config.enabled,
+      targetUrl: nextTargetUrl,
+      buttonText:
+        cleanText(body.buttonText, 48) ||
+        telegramState.config.buttonText ||
+        'Open Expert Store',
+      welcomeMessage:
+        cleanText(body.welcomeMessage, 2500) ||
+        telegramState.config.welcomeMessage,
+      hourlyMessage:
+        cleanText(body.hourlyMessage, 2500) ||
+        telegramState.config.hourlyMessage,
+      intervalMinutes,
+    };
+
+    syncTelegramTimers();
+    res.json(buildTelegramStatusPayload());
+  });
+
+  app.post('/api/telegram-bot/broadcast', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ error: authCheck.error });
+      return;
+    }
+    const token = getActiveTelegramToken();
+    if (!token) {
+      res.status(400).json({ error: 'Bot token is not connected yet.' });
+      return;
+    }
+    const subs = Array.from(telegramState.subscribers.entries());
+    if (subs.length === 0) {
+      res.json({ sent: 0, failed: 0, status: buildTelegramStatusPayload() });
+      return;
+    }
+
+    let sent = 0;
+    let failed = 0;
+    for (const [chatId, sub] of subs) {
+      const r = await sendTelegramStoreMessage(
+        token,
+        chatId,
+        telegramState.config.hourlyMessage
+      );
+      if (r.ok) {
+        sub.lastSentAt = Date.now();
+        sub.sendCount += 1;
+        sent += 1;
+      } else {
+        failed += 1;
+        if (r.blocked) {
+          telegramState.subscribers.delete(chatId);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    if (sent > 0) {
+      telegramState.lastBroadcastAt = Date.now();
+    }
+    res.json({ sent, failed, status: buildTelegramStatusPayload() });
+  });
+
+  app.delete('/api/telegram-bot/token', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ error: authCheck.error });
+      return;
+    }
+    telegramState.panelToken = '';
+    telegramState.botUsername = '';
+    telegramState.botFirstName = '';
+    telegramState.webhookClearedForToken = '';
+    telegramState.config.enabled = false;
+    telegramState.lastError = '';
+    syncTelegramTimers();
+    res.json(buildTelegramStatusPayload());
   });
 
   app.post('/api/order-alert/verify-approve', (req: Request, res: Response) => {

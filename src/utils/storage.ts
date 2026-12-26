@@ -57,6 +57,7 @@ export type AdminTabType =
   | 'orders'
   | 'wallet'
   | 'support'
+  | 'telegram'
   | 'analytics'
   | 'members'
   | 'products'
@@ -471,6 +472,7 @@ const VALID_ADMIN_TABS: AdminTabType[] = [
   'orders',
   'wallet',
   'support',
+  'telegram',
   'analytics',
   'members',
   'products',
