@@ -1,5 +1,17 @@
 import { memo, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, Download, Eye, Heart, Play, Share2, ShoppingCart } from 'lucide-react';
+import {
+  Check,
+  Clock,
+  Crown,
+  Download,
+  Eye,
+  Flame,
+  Heart,
+  Play,
+  Share2,
+  ShoppingCart,
+  Sparkles,
+} from 'lucide-react';
 import {
   convertPkrToInr,
   formatProductTypeLabel,
@@ -7,6 +19,7 @@ import {
   Product,
 } from '../types/store';
 import { resolveDemoVideo } from '../utils/demoVideo';
+import { getProductHighlight } from '../utils/productHighlight';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductCardProps {
@@ -14,6 +27,7 @@ interface ProductCardProps {
   storeAvatarUrl?: string;
   pkrPerInrRate?: number;
   priority?: boolean;
+  recentVerifiedCount?: number;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
   onViewProduct: (product: Product) => void;
@@ -27,6 +41,7 @@ export const ProductCard = memo(function ProductCard({
   storeAvatarUrl,
   pkrPerInrRate,
   priority = false,
+  recentVerifiedCount = 0,
   isWishlisted = false,
   onToggleWishlist,
   onViewProduct,
@@ -35,6 +50,10 @@ export const ProductCard = memo(function ProductCard({
   onShareProduct,
 }: ProductCardProps) {
   const showBadge = product.isFree ? 'FREE' : product.discountBadge;
+  const highlight = useMemo(
+    () => getProductHighlight(product, recentVerifiedCount),
+    [product, recentVerifiedCount]
+  );
   const hasDemoVideo = useMemo(
     () => Boolean(resolveDemoVideo(product.demoVideoUrl)),
     [product.demoVideoUrl]
@@ -113,12 +132,28 @@ export const ProductCard = memo(function ProductCard({
     }, 1800);
   };
 
+  const cardFrameClass = highlight.isVip
+    ? 'card-vip-frame hover:-translate-y-1'
+    : highlight.isHotSale
+    ? 'card-hot-frame hover:-translate-y-1'
+    : 'border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_6px_16px_-8px_rgba(15,23,42,0.12)] hover:shadow-[0_12px_26px_-10px_rgba(13,148,136,0.22),0_4px_10px_-4px_rgba(15,23,42,0.1)] hover:border-teal-300/70 hover:-translate-y-0.5';
+
   return (
     <article
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="card-perf bg-white rounded-2xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_6px_16px_-8px_rgba(15,23,42,0.12)] hover:shadow-[0_12px_26px_-10px_rgba(13,148,136,0.22),0_4px_10px_-4px_rgba(15,23,42,0.1)] hover:border-teal-300/70 hover:-translate-y-0.5 transition-[box-shadow,border-color,transform] duration-200 flex flex-col overflow-hidden"
+      className={`card-perf relative bg-white rounded-2xl border transition-[box-shadow,border-color,transform] duration-200 flex flex-col overflow-hidden ${cardFrameClass}`}
     >
+      {highlight.isFeatured && (
+        <div
+          aria-hidden="true"
+          className={`h-[3px] w-full shrink-0 ${
+            highlight.isVip
+              ? 'bg-gradient-to-r from-slate-900 via-amber-400 to-slate-900'
+              : 'bg-gradient-to-r from-orange-500 via-red-500 to-amber-400'
+          }`}
+        />
+      )}
       {/* Top unboxed compact metadata row */}
       <div className="px-2.5 sm:px-3.5 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 flex items-center gap-1.5 text-[10px] sm:text-xs font-mono text-slate-500 tabular-nums min-w-0">
         {storeAvatarUrl && (
@@ -245,17 +280,25 @@ export const ProductCard = memo(function ProductCard({
           </span>
         )}
 
-        {showBadge && (
-          <span
-            className={`absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs ${
-              product.isFree
-                ? 'bg-emerald-600 text-white'
-                : 'bg-amber-500 text-white'
-            }`}
-          >
+        {product.isFree ? (
+          <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-emerald-600 text-white">
+            FREE
+          </span>
+        ) : highlight.isVip ? (
+          <span className="vip-badge-3d overflow-hidden absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md border border-amber-400/65 text-amber-200 text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+            <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 text-amber-300" />
+            <span>VIP</span>
+          </span>
+        ) : highlight.isHotSale ? (
+          <span className="hot-badge-3d hot-badge-pulse absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-white text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+            <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
+            <span>HOT</span>
+          </span>
+        ) : showBadge ? (
+          <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-amber-500 text-white">
             {showBadge}
           </span>
-        )}
+        ) : null}
 
         {slides.length > 1 && (
           <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/45 backdrop-blur-xs">
@@ -300,7 +343,12 @@ export const ProductCard = memo(function ProductCard({
           </p>
         )}
 
-        {ageInfo && (
+        {highlight.isRecentSeller ? (
+          <p className="mt-1 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-orange-600 leading-tight">
+            <Flame className="w-3 h-3 fill-current shrink-0" />
+            <span className="truncate">Selling now · Verified order</span>
+          </p>
+        ) : ageInfo ? (
           <p
             title={ageInfo.detailLabel}
             className={`mt-1 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium leading-tight ${
@@ -314,31 +362,40 @@ export const ProductCard = memo(function ProductCard({
             <Clock className="w-3 h-3 shrink-0" />
             <span className="truncate">{ageInfo.badgeLabel}</span>
           </p>
-        )}
+        ) : null}
 
-        {/* Pricing Row */}
+        {/* Pricing Row with Smooth Shimmer */}
         <div className="mt-auto pt-2 sm:pt-3">
           {product.isFree ? (
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-sm sm:text-base font-display font-extrabold text-emerald-600 tracking-wide">
+            <div className="inline-flex items-center gap-1">
+              <Sparkles className="price-sparkle-icon w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span className="price-shimmer-free text-sm sm:text-base font-display font-extrabold tracking-wide">
                 FREE
               </span>
             </div>
           ) : (
             <div className="space-y-0.5 tabular-nums">
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 {product.originalPricePkr &&
                   product.originalPricePkr > product.pricePkr && (
                     <span className="text-[11px] sm:text-xs text-slate-400 line-through">
                       ₹{convertPkrToInr(product.originalPricePkr, pkrPerInrRate).toLocaleString('en-IN')}
                     </span>
                   )}
-                <span className="text-sm sm:text-base font-display font-extrabold text-emerald-600">
-                  ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="price-shimmer-inr text-[15px] sm:text-[17px] font-display font-extrabold tracking-tight">
+                    ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                  </span>
+                  <Sparkles className="price-sparkle-icon w-3 h-3 text-amber-500 shrink-0" />
                 </span>
-                <span className="text-[10px] sm:text-xs font-mono font-medium text-slate-500">
-                  ${product.priceUsdt.toFixed(1)} USDT
+                <span className="text-[10px] sm:text-xs font-mono font-semibold text-slate-500">
+                  ${product.priceUsdt.toFixed(1)}
                 </span>
+                {highlight.isFeatured && product.discountBadge && (
+                  <span className="text-[10px] font-bold text-orange-600">
+                    {product.discountBadge}
+                  </span>
+                )}
               </div>
               <p className="text-[10px] sm:text-[11px] font-mono text-slate-400 leading-tight">
                 ≈ Rs {Math.round(product.pricePkr).toLocaleString('en-PK')} PKR
@@ -363,10 +420,20 @@ export const ProductCard = memo(function ProductCard({
               <button
                 type="button"
                 onClick={() => onViewProduct(product)}
-                className="btn-3d-teal flex-1 min-h-[40px] sm:min-h-[44px] px-2 sm:px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-600"
+                className={`${
+                  highlight.isVip
+                    ? 'btn-3d-dark text-amber-200 border border-amber-400/40'
+                    : 'btn-3d-teal text-white'
+                } flex-1 min-h-[40px] sm:min-h-[44px] px-2 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-600`}
               >
-                <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>View</span>
+                {highlight.isVip ? (
+                  <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-amber-300" />
+                ) : highlight.isHotSale ? (
+                  <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                )}
+                <span>{highlight.isVip ? 'View VIP' : highlight.isHotSale ? 'Grab Now' : 'View'}</span>
               </button>
               <button
                 type="button"

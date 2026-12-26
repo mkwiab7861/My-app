@@ -1867,21 +1867,31 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
-                {filteredProducts.map((product, idx) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    priority={idx < 4}
-                    storeAvatarUrl={storeAvatarUrl}
-                    pkrPerInrRate={paymentSettings.pkrPerInrRate}
-                    isWishlisted={wishlistIds.includes(product.id)}
-                    onToggleWishlist={handleToggleWishlist}
-                    onViewProduct={handleViewProduct}
-                    onDownloadFree={handleDownloadFree}
-                    onAddToCart={handleAddToCart}
-                    onShareProduct={handleShareProduct}
-                  />
-                ))}
+                {(() => {
+                  const recentSales: Record<string, number> = {};
+                  for (const act of publicActivities) {
+                    if (act.kind === 'verified_order' && act.productId) {
+                      recentSales[act.productId] =
+                        (recentSales[act.productId] || 0) + 1;
+                    }
+                  }
+                  return filteredProducts.map((product, idx) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      priority={idx < 4}
+                      storeAvatarUrl={storeAvatarUrl}
+                      pkrPerInrRate={paymentSettings.pkrPerInrRate}
+                      recentVerifiedCount={recentSales[product.id] || 0}
+                      isWishlisted={wishlistIds.includes(product.id)}
+                      onToggleWishlist={handleToggleWishlist}
+                      onViewProduct={handleViewProduct}
+                      onDownloadFree={handleDownloadFree}
+                      onAddToCart={handleAddToCart}
+                      onShareProduct={handleShareProduct}
+                    />
+                  ));
+                })()}
               </div>
             )}
 

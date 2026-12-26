@@ -9,9 +9,11 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Crown,
   Download,
   ExternalLink,
   FileText,
+  Flame,
   Headphones,
   Heart,
   Image as ImageIcon,
@@ -22,6 +24,7 @@ import {
   Send,
   Share2,
   ShoppingCart,
+  Sparkles,
 } from 'lucide-react';
 import { buildProductShareUrl } from '../services/walletStore';
 import {
@@ -32,6 +35,7 @@ import {
   StoreSettings,
 } from '../types/store';
 import { resolveDemoVideo } from '../utils/demoVideo';
+import { getProductHighlight } from '../utils/productHighlight';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductDetailViewProps {
@@ -445,28 +449,46 @@ export function ProductDetailView({
         {/* Right: Title + Price + Immediate Pay/Download CTA Visible on Same Screen */}
         <div className="lg:col-span-6 space-y-3.5 sm:space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs">
-            {/* Offer Line */}
-            {(product.offerTag || product.discountBadge) && (
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-1">
-                {product.offerTag && (
-                  <span className="text-violet-700">{product.offerTag}</span>
-                )}
-                {product.offerTag && product.discountBadge && (
-                  <span className="text-slate-300" aria-hidden="true">
-                    ·
-                  </span>
-                )}
-                {product.discountBadge && (
-                  <span
-                    className={
-                      product.isFree ? 'text-emerald-600' : 'text-orange-600'
-                    }
-                  >
-                    {product.discountBadge}
-                  </span>
-                )}
-              </div>
-            )}
+            {/* Offer & VIP/HOT Line */}
+            {(() => {
+              const highlight = getProductHighlight(product);
+              if (!highlight.isFeatured && !product.offerTag && !product.discountBadge) {
+                return null;
+              }
+              return (
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-1.5">
+                  {highlight.isVip && (
+                    <span className="vip-badge-3d inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-400/65 text-amber-200 text-[10px] font-extrabold tracking-wider">
+                      <Crown className="w-3 h-3 text-amber-300 shrink-0" />
+                      <span>VIP</span>
+                    </span>
+                  )}
+                  {!highlight.isVip && highlight.isHotSale && (
+                    <span className="hot-badge-3d hot-badge-pulse inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-white text-[10px] font-extrabold tracking-wider">
+                      <Flame className="w-3 h-3 fill-current shrink-0" />
+                      <span>HOT</span>
+                    </span>
+                  )}
+                  {product.offerTag && (
+                    <span className="text-teal-700">{product.offerTag}</span>
+                  )}
+                  {product.offerTag && product.discountBadge && (
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                  {product.discountBadge && (
+                    <span
+                      className={
+                        product.isFree ? 'text-emerald-600' : 'text-orange-600'
+                      }
+                    >
+                      {product.discountBadge}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
 
             <h1 className="font-display font-bold text-lg sm:text-[26px] text-slate-900 leading-snug text-balance">
               {product.title}
@@ -481,7 +503,7 @@ export function ProductDetailView({
                     ageInfo.isToday
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : ageInfo.isFresh
-                      ? 'bg-violet-50 border-violet-200 text-violet-800'
+                      ? 'bg-teal-50 border-teal-200 text-teal-800'
                       : 'bg-slate-50 border-slate-200 text-slate-600'
                   }`}
                 >
@@ -491,22 +513,26 @@ export function ProductDetailView({
               );
             })()}
 
-            {/* Price & Payment Options Summary */}
-            <div className="mt-2.5 sm:mt-4">
+            {/* Price & Payment Options Summary with Animated Shimmer */}
+            <div className="mt-3 sm:mt-4 rounded-xl border border-emerald-200/80 price-box-gleam px-3.5 py-2.5 sm:px-4 sm:py-3">
               {product.isFree ? (
-                <div className="flex items-baseline gap-2.5">
-                  <span className="font-display font-extrabold text-2xl sm:text-3xl text-emerald-600 tabular-nums">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="price-sparkle-icon w-5 h-5 text-emerald-500 shrink-0" />
+                  <span className="price-shimmer-free font-display font-extrabold text-2xl sm:text-3xl tabular-nums">
                     Free Download
                   </span>
                   <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
-                    ₹0 · $0.0 USDT
+                    ₹0 · $0.0
                   </span>
                 </div>
               ) : (
                 <div>
-                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 tabular-nums">
-                    <span className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900">
-                      ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="price-shimmer-inr font-display font-extrabold text-3xl sm:text-4xl tracking-tight">
+                        ₹{convertPkrToInr(product.pricePkr, pkrPerInrRate).toLocaleString('en-IN')}
+                      </span>
+                      <Sparkles className="price-sparkle-icon w-4 h-4 text-amber-500 shrink-0" />
                     </span>
                     {product.originalPricePkr &&
                       product.originalPricePkr > product.pricePkr && (
@@ -517,7 +543,7 @@ export function ProductDetailView({
                     <span className="text-xs sm:text-sm font-mono font-semibold text-emerald-700">
                       INR
                     </span>
-                    <span className="text-xs sm:text-sm font-mono font-semibold text-violet-700">
+                    <span className="text-xs sm:text-sm font-mono font-semibold text-teal-700">
                       ${product.priceUsdt.toFixed(1)} USDT
                     </span>
                   </div>
