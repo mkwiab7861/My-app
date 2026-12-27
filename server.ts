@@ -2124,10 +2124,8 @@ function getPublicWebAppBaseUrl(): string {
 }
 
 function getPublishedWebhookBaseUrl(): string {
-  if (!IS_PROD) return '';
-  const appUrl = sanitizeTelegramTargetUrl(process.env.APP_URL || '').replace(/\/+$/, '');
-  if (!appUrl || !/^https:\/\//i.test(appUrl)) return '';
-  if (/ais-dev-|ais-pre-|localhost|127\.0\.0\.1/i.test(appUrl)) return '';
+  const appUrl = getPublicWebAppBaseUrl();
+  if (!appUrl) return '';
   return appUrl;
 }
 
@@ -2881,13 +2879,26 @@ async function pollTelegramUpdates(): Promise<void> {
     telegramState.lastPollAt = Date.now();
     if (!res.ok) {
       telegramState.lastError = res.description || 'Could not poll Telegram updates.';
+      // If another instance registered a webhook, force cleanup on next loop
+      if ((res.description || '').toLowerCase().includes('webhook')) {
+        telegramState.webhookClearedForToken = '';
+      }
       return;
     }
 
+    telegramState.lastError = '';
     const updates = Array.isArray(res.result) ? res.result : [];
     for (const upd of updates) {
-      await processTelegramUpdate(token, upd);
+      try {
+        await processTelegramUpdate(token, upd);
+      } catch (updErr) {
+        telegramState.lastError =
+          updErr instanceof Error ? updErr.message : 'Update processing error.';
+      }
     }
+  } catch (err) {
+    telegramState.lastError =
+      err instanceof Error ? err.message : 'Temporary Telegram polling error.';
   } finally {
     telegramState.pollingBusy = false;
   }
@@ -2930,11 +2941,22 @@ async function runTelegramHourlyScheduler(): Promise<void> {
 }
 
 async function runTelegramPollLoop(runId: number): Promise<void> {
-  while (telegramState.pollLoopActive && telegramState.pollLoopRunId === runId) {
-    if (!telegramState.config.enabled || !getActiveTelegramToken()) break;
-    await pollTelegramUpdates();
-    if (!telegramState.pollLoopActive || telegramState.pollLoopRunId !== runId) break;
-    await new Promise((r) => setTimeout(r, 120));
+  try {
+    while (telegramState.pollLoopActive && telegramState.pollLoopRunId === runId) {
+      if (!telegramState.config.enabled || !getActiveTelegramToken()) break;
+      try {
+        await pollTelegramUpdates();
+      } catch {
+        // Never let a transient error terminate the background loop
+      }
+      if (!telegramState.pollLoopActive || telegramState.pollLoopRunId !== runId) break;
+      const delayMs = telegramState.lastError ? 3000 : 150;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  } finally {
+    if (telegramState.pollLoopRunId === runId) {
+      telegramState.pollLoopActive = false;
+    }
   }
 }
 
@@ -2963,6 +2985,19 @@ function syncTelegramTimers(): void {
     }
     if (!telegramState.schedulerTimer) {
       telegramState.schedulerTimer = setInterval(() => {
+        // Watchdog: keep webhook or polling alive automatically after transient errors
+        const activeToken = getActiveTelegramToken();
+        if (telegramState.config.enabled && activeToken) {
+          if (getPublishedWebhookBaseUrl()) {
+            if (telegramState.webhookClearedForToken !== `wh:${activeToken}`) {
+              void ensureTelegramWebhookRegistered(activeToken);
+            }
+          } else if (!telegramState.pollLoopActive && !telegramState.pollingBusy) {
+            telegramState.pollLoopActive = true;
+            telegramState.pollLoopRunId += 1;
+            void runTelegramPollLoop(telegramState.pollLoopRunId);
+          }
+        }
         void runTelegramHourlyScheduler();
       }, TELEGRAM_SCHEDULER_TICK_MS);
     }
@@ -4654,9 +4689,21 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Expert Store server listening on http://0.0.0.0:${PORT}`);
     void getLiveStoreSnapshot().catch(() => undefined);
+    const envOwnerRaw = (process.env.TELEGRAM_OWNER_CHAT_ID || '').trim();
+    if (/^\d{5,20}$/.test(envOwnerRaw) && !telegramState.ownerChatId) {
+      telegramState.ownerChatId = Number(envOwnerRaw);
+    }
     const envToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
     if (envToken && TELEGRAM_TOKEN_PATTERN.test(envToken)) {
       telegramState.config.enabled = true;
+      void callTelegramApi<{ username?: string; first_name?: string }>(envToken, 'getMe')
+        .then((me) => {
+          if (me.ok && me.result) {
+            telegramState.botUsername = cleanText(me.result.username, 60);
+            telegramState.botFirstName = cleanText(me.result.first_name, 80);
+          }
+        })
+        .catch(() => undefined);
       syncTelegramTimers();
     }
   });

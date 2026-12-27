@@ -535,6 +535,25 @@ export function AdminTelegramBotTab({
         </div>
       )}
 
+      {status && (status.tokenSource !== 'env' || status.deliveryMode !== 'webhook') && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-1.5">
+          <p className="font-bold text-amber-900">
+            ⚠️ 24/7 Offline Mode Setup (Zaroori — taake app band hone par bhi /start reply kare)
+          </p>
+          <p className="leading-relaxed">
+            1. <strong>Settings → Secrets</strong> mein <code className="font-mono font-semibold bg-amber-100 px-1.5 py-0.5 rounded">TELEGRAM_BOT_TOKEN</code> add karein{' '}
+            {status.tokenSource === 'env' ? '✅ (Added)' : '⏳ (Missing)'}.
+          </p>
+          <p className="leading-relaxed">
+            2. Optional: apna numeric Telegram ID <code className="font-mono font-semibold bg-amber-100 px-1.5 py-0.5 rounded">TELEGRAM_OWNER_CHAT_ID</code> bhi add karein taake restart ke baad bhi bot Admin Panel linked rahe.
+          </p>
+          <p className="leading-relaxed">
+            3. App ko <strong>Publish</strong> karein — Preview link band hone par sleep ho jata hai, jabke Published app par Telegram 24/7 har <strong>/start</strong> par khud server ko jaga kar reply deta hai{' '}
+            {status.deliveryMode === 'webhook' ? '✅ (24/7 Webhook Active)' : '⏳ (Preview Polling)'}.
+          </p>
+        </div>
+      )}
+
       {/* Simple Auto-Link Sender Config Form */}
       <form
         onSubmit={handleSave}
