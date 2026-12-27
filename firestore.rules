@@ -439,6 +439,31 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidTelegramBotSecret(data) {
+      return data.keys().hasAll([
+          'token', 'botUsername', 'botFirstName', 'enabled', 'targetUrl',
+          'buttonText', 'welcomeMessage', 'hourlyMessage', 'intervalMinutes', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'token', 'botUsername', 'botFirstName', 'enabled', 'targetUrl',
+          'buttonText', 'welcomeMessage', 'hourlyMessage', 'intervalMinutes',
+          'ownerChatId', 'updatedAt'
+        ]) &&
+        data.token is string && data.token.size() >= 30 && data.token.size() <= 90 &&
+        data.token.matches('^[0-9]{6,14}:[A-Za-z0-9_\\-]{25,64}$') &&
+        data.botUsername is string && data.botUsername.size() <= 60 &&
+        data.botFirstName is string && data.botFirstName.size() <= 80 &&
+        data.enabled is bool &&
+        data.targetUrl is string && data.targetUrl.size() >= 8 && data.targetUrl.size() <= 400 &&
+        data.targetUrl.matches('^https?://.*') &&
+        data.buttonText is string && data.buttonText.size() >= 1 && data.buttonText.size() <= 48 &&
+        data.welcomeMessage is string && data.welcomeMessage.size() >= 1 && data.welcomeMessage.size() <= 2500 &&
+        data.hourlyMessage is string && data.hourlyMessage.size() >= 1 && data.hourlyMessage.size() <= 2500 &&
+        data.intervalMinutes is int && data.intervalMinutes >= 1 && data.intervalMinutes <= 1440 &&
+        (!('ownerChatId' in data) || (data.ownerChatId is string && data.ownerChatId.size() <= 30 && data.ownerChatId.matches('^[0-9]*$'))) &&
+        data.updatedAt == request.time;
+    }
+
     // Store public settings & payment details
     match /store/settings {
       allow get: if true;
@@ -847,6 +872,14 @@ service cloud.firestore {
         incoming().code == existing().code &&
         incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidCouponCode(code);
+    }
+
+    // Owner-only private Telegram bot secret & auto-sender config
+    match /admin_secrets/telegram_bot {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidTelegramBotSecret(incoming());
+      allow delete: if isAdmin();
     }
 
     // Admins registry

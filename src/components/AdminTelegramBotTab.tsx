@@ -3,14 +3,21 @@ import {
   Bot,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
+  Image as ImageIcon,
+  Link2,
   Loader2,
+  Megaphone,
   Power,
   RefreshCw,
   Send,
+  Shield,
   ShieldCheck,
   Trash2,
+  Unlink,
   Users,
 } from 'lucide-react';
 import { auth } from '../firebase';
@@ -29,8 +36,15 @@ interface TelegramBotStatus {
   hasToken: boolean;
   tokenPreview: string;
   tokenSource: 'none' | 'env' | 'panel';
+  persisted?: boolean;
+  cloudSaveError?: string;
   botUsername: string;
   botFirstName: string;
+  ownerAdminLinked?: boolean;
+  ownerChatIdPreview?: string;
+  deliveryMode?: 'webhook' | 'polling';
+  supportHandle?: string;
+  supportUrl?: string;
   running: boolean;
   subscriberCount: number;
   subscribers: TelegramSubscriberView[];
@@ -81,12 +95,33 @@ export function AdminTelegramBotTab({
   );
   const [buttonText, setButtonText] = useState('Open Expert Store');
   const [welcomeMessage, setWelcomeMessage] = useState(
-    'Welcome to Expert Store! Tap the button below to access our latest tools, APKs, PDFs, and VIP predictors.'
+    'Yahan aapko WinGo & Color Predictors, HTML hack files, Android APKs, trick videos aur PDF guides instant verified access ke sath milte hain.'
   );
   const [hourlyMessage, setHourlyMessage] = useState(
-    'Expert Store Live Link! Tap below anytime to check our latest predictors, HTML files, and offers.'
+    'Latest WinGo & Color Predictors, HTML tools, APKs aur VIP offers live hain — neeche button se abhi store open karein!'
   );
   const [intervalMinutes, setIntervalMinutes] = useState(60);
+
+  // Owner Admin Panel pairing state
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [unlinkingAdmin, setUnlinkingAdmin] = useState(false);
+  const [adminLinkInfo, setAdminLinkInfo] = useState<{
+    code: string;
+    expiresAt: string;
+    deepLink: string;
+  } | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  // Custom New Post / Broadcast state
+  const [postMessage, setPostMessage] = useState('');
+  const [postImageUrl, setPostImageUrl] = useState('');
+  const [postButtonText, setPostButtonText] = useState('');
+  const [postButtonUrl, setPostButtonUrl] = useState('');
+  const [postingBroadcast, setPostingBroadcast] = useState(false);
+  const [postResult, setPostResult] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const getAuthHeaders = useCallback(async () => {
     const currentUser = auth.currentUser;
@@ -123,7 +158,7 @@ export function AdminTelegramBotTab({
         const contentType = resp.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
           throw new Error(
-            'Bot backend is only available on the live server URL (not static Blogger/Cloudflare Pages). Open Admin Panel on the live app server URL to start the bot.'
+            'Bot backend is only available on the live server URL. Open Admin Panel on the live app server URL to start the bot.'
           );
         }
         const data = (await resp.json().catch(() => ({}))) as TelegramBotStatus & {
@@ -242,6 +277,7 @@ export function AdminTelegramBotTab({
         throw new Error(data.error || 'Could not disconnect token.');
       }
       applyStatus(data);
+      setAdminLinkInfo(null);
       setTokenInput('');
       onNotify('Telegram Bot disconnected and paused.');
     } catch (err) {
@@ -250,6 +286,163 @@ export function AdminTelegramBotTab({
       );
     } finally {
       setDisconnecting(false);
+    }
+  };
+
+  const handleGenerateAdminLink = async () => {
+    setPairingLoading(true);
+    setError('');
+    setCopiedCmd(false);
+    try {
+      const headers = await getAuthHeaders();
+      const resp = await fetch('/api/telegram-bot/admin-link-code', {
+        method: 'POST',
+        headers,
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        code?: string;
+        expiresAt?: string;
+        deepLink?: string;
+        error?: string;
+      };
+      if (!resp.ok || !data.code) {
+        throw new Error(data.error || 'Could not generate pairing code.');
+      }
+      setAdminLinkInfo({
+        code: data.code,
+        expiresAt: data.expiresAt || '',
+        deepLink: data.deepLink || '',
+      });
+      onNotify('Pairing code ready! Open your bot in Telegram and tap Start.');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not generate pairing code.';
+      setError(msg);
+      onNotify(msg);
+    } finally {
+      setPairingLoading(false);
+    }
+  };
+
+  const handleUnlinkAdmin = async () => {
+    setUnlinkingAdmin(true);
+    setError('');
+    try {
+      const headers = await getAuthHeaders();
+      const resp = await fetch('/api/telegram-bot/admin-link', {
+        method: 'DELETE',
+        headers,
+      });
+      const data = (await resp.json().catch(() => ({}))) as TelegramBotStatus & {
+        error?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(data.error || 'Could not unlink admin chat.');
+      }
+      applyStatus(data);
+      setAdminLinkInfo(null);
+      onNotify('Owner Telegram Admin chat unlinked.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not unlink admin chat.'
+      );
+    } finally {
+      setUnlinkingAdmin(false);
+    }
+  };
+
+  const handleCopyCommand = async (cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(true);
+      onNotify('Command copied!');
+      setTimeout(() => setCopiedCmd(false), 2000);
+    } catch {
+      onNotify('Copy failed — select and copy manually.');
+    }
+  };
+
+  const handleSendCustomPost = async (e: FormEvent) => {
+    e.preventDefault();
+    setPostResult(null);
+    setError('');
+    const trimmedMsg = postMessage.trim();
+    const trimmedImg = postImageUrl.trim();
+    const trimmedBtnText = postButtonText.trim();
+    const trimmedBtnUrl = postButtonUrl.trim();
+
+    if (!trimmedMsg && !trimmedImg) {
+      setPostResult({
+        ok: false,
+        text: 'Write a post message or enter an image link first.',
+      });
+      return;
+    }
+    if ((trimmedBtnText && !trimmedBtnUrl) || (!trimmedBtnText && trimmedBtnUrl)) {
+      setPostResult({
+        ok: false,
+        text: 'To include a button, fill both Button Text and Button Link.',
+      });
+      return;
+    }
+
+    setPostingBroadcast(true);
+    try {
+      const headers = await getAuthHeaders();
+      const resp = await fetch('/api/telegram-bot/post', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          message: trimmedMsg,
+          imageUrl: trimmedImg || undefined,
+          buttonText: trimmedBtnText || undefined,
+          buttonUrl: trimmedBtnUrl || undefined,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        sent?: number;
+        failed?: number;
+        totalSubscribers?: number;
+        status?: TelegramBotStatus;
+        error?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(data.error || 'Could not send post.');
+      }
+      if (data.status) applyStatus(data.status);
+      const sentCount = data.sent ?? 0;
+      const failedCount = data.failed ?? 0;
+      const total = data.totalSubscribers ?? 0;
+      if (total === 0) {
+        setPostResult({
+          ok: false,
+          text: 'No active subscribers yet — ask users to tap /start on your bot first.',
+        });
+      } else {
+        setPostResult({
+          ok: sentCount > 0,
+          text: `Post sent to ${sentCount} of ${total} subscriber${
+            total === 1 ? '' : 's'
+          }${failedCount > 0 ? ` (${failedCount} failed)` : ''}.`,
+        });
+        if (sentCount > 0) {
+          setPostMessage('');
+          setPostImageUrl('');
+          setPostButtonText('');
+          setPostButtonUrl('');
+        }
+      }
+      onNotify(
+        sentCount > 0
+          ? `New post delivered to ${sentCount} user${sentCount === 1 ? '' : 's'}!`
+          : 'No subscribers received the post.'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not send post.';
+      setPostResult({ ok: false, text: msg });
+      onNotify(msg);
+    } finally {
+      setPostingBroadcast(false);
     }
   };
 
@@ -309,22 +502,18 @@ export function AdminTelegramBotTab({
           <p className="mt-1 font-display font-extrabold text-2xl text-violet-700 tabular-nums">
             {status?.totalSent ?? 0}
           </p>
-          <p className="text-[11px] text-slate-500">Welcome + Auto sends</p>
+          <p className="text-[11px] text-slate-500">Start + Hourly sends</p>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Auto Interval</span>
+            <span>Repeat Every</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
           <p className="mt-1 font-display font-extrabold text-2xl text-amber-700 tabular-nums">
             {status?.config.intervalMinutes ?? intervalMinutes}m
           </p>
-          <p className="text-[11px] text-slate-500">
-            {(status?.config.intervalMinutes ?? intervalMinutes) === 60
-              ? 'Every 1 hour'
-              : 'Repeating send'}
-          </p>
+          <p className="text-[11px] text-slate-500">Auto link interval</p>
         </div>
       </div>
 
@@ -340,7 +529,13 @@ export function AdminTelegramBotTab({
         </div>
       )}
 
-      {/* Bot Config Form */}
+      {status?.cloudSaveError && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800">
+          <strong>Save notice:</strong> {status.cloudSaveError}
+        </div>
+      )}
+
+      {/* Simple Auto-Link Sender Config Form */}
       <form
         onSubmit={handleSave}
         className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4"
@@ -355,7 +550,7 @@ export function AdminTelegramBotTab({
                 Telegram Bot Auto-Link Sender
               </h2>
               <p className="text-xs text-slate-500">
-                User clicks <strong>/start</strong> → gets your store link instantly, then automatically again every hour.
+                User clicks <strong>/start</strong> → gets your clickable store link button instantly, then automatically again every hour.
               </p>
             </div>
           </div>
@@ -379,10 +574,19 @@ export function AdminTelegramBotTab({
               <span>Telegram Bot Token (from @BotFather)</span>
             </label>
             {status?.hasToken && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
-                <CheckCircle2 className="w-3 h-3" />
-                <span>Connected: {status.tokenPreview}</span>
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Connected: {status.tokenPreview}</span>
+                </span>
+                {status.persisted && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-[11px] font-semibold text-cyan-200">
+                    {status.tokenSource === 'env'
+                      ? 'Server Secret'
+                      : 'Saved Permanently'}
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
@@ -416,7 +620,13 @@ export function AdminTelegramBotTab({
           </div>
 
           <p className="text-[11px] text-slate-300 leading-relaxed">
-            Your token stays strictly on the server (never shown to visitors or saved in public browser storage). For persistence across server restarts, you can also set <span className="font-mono text-cyan-200">TELEGRAM_BOT_TOKEN</span> in server secrets.
+            Once saved, your bot token stays permanently stored in your private owner-only cloud record and auto-restores after restarts.{' '}
+            {status?.tokenSource !== 'env' && (
+              <span>
+                For <strong>24/7 replies even when you are offline or close the browser</strong>, also add{' '}
+                <code className="text-cyan-200">TELEGRAM_BOT_TOKEN</code> in <strong>Settings → Secrets</strong> and keep the app <strong>Published</strong>.
+              </span>
+            )}
           </p>
         </div>
 
@@ -517,19 +727,46 @@ export function AdminTelegramBotTab({
           </div>
         </div>
 
-        {/* Live Telegram Message & Button Bundle Preview */}
+        {/* Clean 2-Button Formatted Preview */}
         <div className="rounded-xl bg-slate-100 border border-slate-200 p-3.5 space-y-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 block">
-            Live Preview (What Users Receive on /start)
-          </span>
-          <div className="max-w-sm rounded-2xl rounded-tl-sm bg-white border border-slate-200 p-3 shadow-xs space-y-2.5">
-            <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">
-              {welcomeMessage.trim() || 'Welcome to Expert Store!'}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Live Preview (Store Button + Customer Service)
+            </span>
+            <span className="text-[10px] font-mono text-slate-500">
+              {status?.deliveryMode === 'webhook' ? '24/7 Webhook' : 'Live Polling'}
+            </span>
+          </div>
+          <div className="max-w-sm rounded-2xl rounded-tl-sm bg-white border border-slate-200 p-3.5 shadow-xs space-y-2 text-xs text-slate-800">
+            <p className="font-bold text-slate-900">
+              ✨ Expert Store — Official Bot ✨
             </p>
-            <div className="pt-0.5">
+            <div className="space-y-0.5 text-[11px] leading-relaxed text-slate-700">
+              <p className="font-semibold text-slate-900">Hamare Store par ye sab available hai:</p>
+              <p>🎯 WinGo &amp; Color Predictors</p>
+              <p>💻 HTML Hack &amp; Analyzer Files</p>
+              <p>📱 Android APK Tools &amp; Suites</p>
+              <p>🎬 Trick Videos &amp; PDF Guides</p>
+              <p>⚡ Fast &amp; Verified Delivery</p>
+            </div>
+            {welcomeMessage.trim() && (
+              <p className="italic text-[11px] text-slate-600 whitespace-pre-line">
+                {welcomeMessage.trim()}
+              </p>
+            )}
+            <p className="text-[11px] font-semibold text-slate-900">
+              💬 Customer Service: {status?.supportHandle || '@WinGoProAdmin'}
+            </p>
+            <div className="space-y-1.5 pt-1">
               <div className="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-center text-xs font-bold">
                 🛍️ {buttonText.trim() || 'Open Expert Store'}
               </div>
+              <div className="w-full py-2 px-3 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-900 text-center text-xs font-semibold">
+                💬 Customer Service ({status?.supportHandle || '@WinGoProAdmin'})
+              </div>
+              <p className="text-[10px] text-center text-slate-400 pt-0.5">
+                + <strong>🛡️ Admin Panel (Owner)</strong> button appears ONLY on your paired Telegram chat.
+              </p>
             </div>
           </div>
         </div>
@@ -587,6 +824,224 @@ export function AdminTelegramBotTab({
         </div>
       </form>
 
+      {/* Owner-Only In-Bot Admin Panel Pairing Card */}
+      <div className="bg-white rounded-2xl border border-violet-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-violet-950 text-violet-200 flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Owner Admin Panel (Inside Telegram)
+                </h3>
+                {status?.ownerAdminLinked ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Paired {status.ownerChatIdPreview}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                    Not Linked Yet
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Link your personal Telegram account once. Only <strong>you</strong> will see the <strong>Admin Panel</strong> button inside the bot (and can send New Posts directly from Telegram). Regular members never see it.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={pairingLoading || !status?.hasToken}
+            onClick={() => void handleGenerateAdminLink()}
+            className="min-h-[42px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2"
+          >
+            {pairingLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Link2 className="w-4 h-4" />
+            )}
+            <span>
+              {status?.ownerAdminLinked
+                ? 'Re-pair My Telegram Admin'
+                : 'Connect My Telegram Admin'}
+            </span>
+          </button>
+
+          {status?.ownerAdminLinked && (
+            <button
+              type="button"
+              disabled={unlinkingAdmin}
+              onClick={() => void handleUnlinkAdmin()}
+              className="min-h-[42px] px-4 rounded-xl bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-slate-700 text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+            >
+              <Unlink className="w-4 h-4" />
+              <span>Unlink Admin Chat</span>
+            </button>
+          )}
+        </div>
+
+        {adminLinkInfo && (
+          <div className="rounded-xl bg-violet-50 border border-violet-200 p-4 space-y-3 text-xs text-violet-950">
+            <p className="font-semibold">
+              One-time pairing link ready (expires in 10 minutes):
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {adminLinkInfo.deepLink && (
+                <a
+                  href={adminLinkInfo.deepLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Bot &amp; Pair Admin</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleCopyCommand(`/admin ${adminLinkInfo.code}`)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white border border-violet-300 text-violet-900 font-mono text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-violet-100/60"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>
+                  {copiedCmd
+                    ? 'Copied!'
+                    : `/admin ${adminLinkInfo.code}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void fetchStatus(false)}
+                className="min-h-[40px] px-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50"
+              >
+                Check Pairing Status
+              </button>
+            </div>
+            <p className="text-[11px] text-violet-800/80">
+              Tap the button above (and click <strong>Start</strong> inside Telegram), or copy and send the <code className="font-mono">/admin ...</code> command directly to your bot.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Dedicated New Post / Custom Broadcast Composer */}
+      <form
+        onSubmit={handleSendCustomPost}
+        className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4"
+      >
+        <div className="flex items-start gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <Megaphone className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="font-display font-bold text-base text-slate-900">
+              New Post / Broadcast to All Subscribers
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Write any announcement, offer, predictor update, or attach a photo link and button. It sends instantly to <strong>every user</strong> subscribed to your bot (you can also post directly inside Telegram from <strong>Admin Panel → Send New Post</strong>).
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Post Message (Text, Urdu, English, or Emojis)
+            </label>
+            <textarea
+              rows={4}
+              maxLength={3800}
+              value={postMessage}
+              onChange={(e) => setPostMessage(e.target.value)}
+              placeholder="Write your new post here... e.g. 🔥 New WinGo Predictor v5 Live! Limited discount available today."
+              className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs sm:text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 mb-1.5 flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+              <span>Optional Image URL (https://...)</span>
+            </label>
+            <input
+              type="url"
+              value={postImageUrl}
+              onChange={(e) => setPostImageUrl(e.target.value)}
+              placeholder="https://example.com/banner.jpg (leave empty for text-only post)"
+              className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs sm:text-sm font-mono"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Optional Button Text
+              </label>
+              <input
+                type="text"
+                maxLength={48}
+                value={postButtonText}
+                onChange={(e) => setPostButtonText(e.target.value)}
+                placeholder="e.g. Check New Offer"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs sm:text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Optional Button Link (https://...)
+              </label>
+              <input
+                type="url"
+                value={postButtonUrl}
+                onChange={(e) => setPostButtonUrl(e.target.value)}
+                placeholder={targetUrl || DEFAULT_PUBLIC_SITE_URL}
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs sm:text-sm font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        {postResult && (
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              postResult.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {postResult.text}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="submit"
+            disabled={postingBroadcast || !status?.hasToken}
+            className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2"
+          >
+            {postingBroadcast ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Megaphone className="w-4 h-4" />
+            )}
+            <span>
+              {postingBroadcast
+                ? 'Sending Post...'
+                : `Send Post to All Users (${status?.subscriberCount ?? 0})`}
+            </span>
+          </button>
+          <span className="text-[11px] text-slate-500">
+            Note: Only users who already tapped /start on your bot will receive the post.
+          </span>
+        </div>
+      </form>
+
       {/* Active Bot Subscribers List */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -595,7 +1050,7 @@ export function AdminTelegramBotTab({
               Active Bot Users ({status?.subscriberCount ?? 0})
             </h3>
             <p className="text-[11px] text-slate-500">
-              Every user who clicks /start on your Telegram bot receives the link immediately and again automatically every {status?.config.intervalMinutes ?? intervalMinutes} minutes.
+              Every user who clicks /start receives your clickable store link immediately and again automatically every {status?.config.intervalMinutes ?? intervalMinutes} minutes.
             </p>
           </div>
           {status?.lastPollAt && (

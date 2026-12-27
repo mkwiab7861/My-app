@@ -57,6 +57,11 @@ const WalletAndReferralView = lazy(() =>
     default: m.WalletAndReferralView,
   }))
 );
+const TelegramOwnerAdminView = lazy(() =>
+  import('./components/TelegramOwnerAdminView').then((m) => ({
+    default: m.TelegramOwnerAdminView,
+  }))
+);
 
 function ViewFallback() {
   return (
@@ -301,6 +306,23 @@ export default function App() {
     return oid && tok ? { orderId: oid, token: tok } : null;
   });
 
+  const [tgAdminMode, setTgAdminMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const sp = new URLSearchParams(window.location.search || '');
+      if (sp.get('tgadmin') === '1') return true;
+      const rawHash = window.location.hash || '';
+      if (rawHash.includes('tgWebAppData=')) return true;
+      const win = window as unknown as {
+        Telegram?: { WebApp?: { initData?: string } };
+      };
+      if (win.Telegram?.WebApp?.initData) return true;
+    } catch {
+      // ignore URL read errors
+    }
+    return false;
+  });
+
   const scrollRestoredRef = useRef(false);
   const lastScrollSaveRef = useRef(0);
   const syncedApprovedOrdersRef = useRef<Set<string>>(new Set());
@@ -445,6 +467,7 @@ export default function App() {
 
   // Sync URL cleanly (?p= for products so Netlify links are directly shareable, hash for other views)
   useEffect(() => {
+    if (tgAdminMode) return;
     try {
       const search = new URLSearchParams(window.location.search || '');
       const cleanPath = window.location.pathname.startsWith('/product/')
@@ -474,13 +497,18 @@ export default function App() {
     } catch {
       // ignore history error
     }
-  }, [currentView, selectedProductId]);
+  }, [currentView, selectedProductId, tgAdminMode]);
 
   useEffect(() => {
+    if (tgAdminMode) return;
     const checkOwnerTrigger = () => {
       try {
         const search = new URLSearchParams(window.location.search);
         const hash = (window.location.hash || '').toLowerCase();
+        if (search.get('tgadmin') === '1' || hash.includes('tgwebappdata=')) {
+          setTgAdminMode(true);
+          return;
+        }
         if (search.get('owner') === '1') {
           setPasscodeModalOpen(true);
         } else if (
@@ -496,7 +524,7 @@ export default function App() {
     checkOwnerTrigger();
     window.addEventListener('hashchange', checkOwnerTrigger);
     return () => window.removeEventListener('hashchange', checkOwnerTrigger);
-  }, [isAdminAccount]);
+  }, [isAdminAccount, tgAdminMode]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -527,12 +555,12 @@ export default function App() {
 
   // Redirect away from admin until verified owner unlocks it; prompt owner sign-in/passcode modal
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || tgAdminMode) return;
     if (currentView === 'admin' && (!isAdminAccount || !adminUnlocked)) {
       setPasscodeModalOpen(true);
       setCurrentView('catalog');
     }
-  }, [authReady, currentView, isAdminAccount, adminUnlocked]);
+  }, [authReady, tgAdminMode, currentView, isAdminAccount, adminUnlocked]);
 
   const navigateTo = (
     view: AppView,
@@ -843,6 +871,27 @@ export default function App() {
       if (unsubAdminWallet) unsubAdminWallet();
     };
   }, [authReady, uid, isAdminAccount]);
+
+  // Silently wake and restore the owner's permanently saved Telegram bot after server restarts
+  useEffect(() => {
+    if (!authReady || !isAdminAccount || !firebaseUser?.id) return;
+    const currentFbUser = auth.currentUser;
+    if (!currentFbUser) return;
+    let cancelled = false;
+    currentFbUser
+      .getIdToken()
+      .then((idToken) => {
+        if (cancelled || !idToken) return;
+        return fetch('/api/telegram-bot/status', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isAdminAccount, firebaseUser?.id]);
 
   const savedTicketIdsKey = useMemo(
     () => savedSupportTicketIds.join(','),
@@ -1672,6 +1721,39 @@ export default function App() {
     if (currentView === 'admin') setCurrentView('catalog');
     showToast('Signed out');
   };
+
+  if (tgAdminMode) {
+    return (
+      <Suspense fallback={<ViewFallback />}>
+        <TelegramOwnerAdminView
+          onOpenStore={() => {
+            try {
+              const sp = new URLSearchParams(window.location.search || '');
+              sp.delete('tgadmin');
+              const qs = sp.toString();
+              window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+            } catch {
+              // ignore history error
+            }
+            setTgAdminMode(false);
+            setCurrentView('catalog');
+          }}
+          onOpenGoogleAdmin={() => {
+            try {
+              const sp = new URLSearchParams(window.location.search || '');
+              sp.delete('tgadmin');
+              const qs = sp.toString();
+              window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}#admin`);
+            } catch {
+              // ignore history error
+            }
+            setTgAdminMode(false);
+            setPasscodeModalOpen(true);
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">

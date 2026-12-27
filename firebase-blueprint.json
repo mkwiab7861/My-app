@@ -383,6 +383,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "percentOff", "minOrderInr", "active", "createdAt", "updatedAt"]
+    },
+    "TelegramBotConfig": {
+      "title": "TelegramBotConfig",
+      "description": "Private owner-only Telegram bot token and auto-sender configuration persisted across server restarts (never readable by non-admins).",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 30, "maxLength": 90, "pattern": "^[0-9]{6,14}:[A-Za-z0-9_\\-]{25,64}$" },
+        "botUsername": { "type": "string", "maxLength": 60 },
+        "botFirstName": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "targetUrl": { "type": "string", "minLength": 8, "maxLength": 400 },
+        "buttonText": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "welcomeMessage": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "hourlyMessage": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "intervalMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "ownerChatId": { "type": "string", "maxLength": 30, "pattern": "^[0-9]*$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "token",
+        "botUsername",
+        "botFirstName",
+        "enabled",
+        "targetUrl",
+        "buttonText",
+        "welcomeMessage",
+        "hourlyMessage",
+        "intervalMinutes",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -461,6 +491,10 @@
     "/coupons/{code}": {
       "schema": { "$ref": "#/entities/Coupon" },
       "description": "Discount promo codes; exact get lookup for buyers, full admin management."
+    },
+    "/admin_secrets/telegram_bot": {
+      "schema": { "$ref": "#/entities/TelegramBotConfig" },
+      "description": "Owner-only persisted Telegram bot token and auto-sender configuration."
     }
   }
 }
