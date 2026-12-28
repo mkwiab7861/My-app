@@ -354,14 +354,38 @@ export function ProductDetailView({
                   )}
 
                   {demoVideo && (
-                    <button
-                      type="button"
-                      onClick={() => setMediaMode('video')}
-                      className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-xl bg-slate-950/88 hover:bg-slate-900 border border-cyan-400/50 text-cyan-200 px-3 py-1.5 text-xs font-bold shadow-lg active:scale-95 transition-transform"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                      <span>Watch Demo</span>
-                    </button>
+                    <>
+                      <a
+                        href={demoVideo.openUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open demo video for ${product.title}`}
+                        title="Click image to open demo video"
+                        className="absolute inset-0 z-10 cursor-pointer"
+                      />
+                      <a
+                        href={demoVideo.openUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-md bg-slate-950/90 hover:bg-cyan-950 border border-cyan-400/60 text-cyan-200 px-2.5 py-1 text-[11px] font-bold shadow-md active:scale-95 transition-transform"
+                        title="Open demo video"
+                      >
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span>Demo</span>
+                      </a>
+                      <a
+                        href={demoVideo.openUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-xl bg-slate-950/88 hover:bg-slate-900 border border-cyan-400/50 text-cyan-200 px-3 py-1.5 text-xs font-bold shadow-lg active:scale-95 transition-transform"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>Watch Demo</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </>
                   )}
 
                   {slides.length > 1 && (

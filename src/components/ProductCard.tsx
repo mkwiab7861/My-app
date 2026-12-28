@@ -54,8 +54,8 @@ export const ProductCard = memo(function ProductCard({
     () => getProductHighlight(product, recentVerifiedCount),
     [product, recentVerifiedCount]
   );
-  const hasDemoVideo = useMemo(
-    () => Boolean(resolveDemoVideo(product.demoVideoUrl)),
+  const demoVideo = useMemo(
+    () => resolveDemoVideo(product.demoVideoUrl),
     [product.demoVideoUrl]
   );
   const [copiedLink, setCopiedLink] = useState(false);
@@ -104,14 +104,14 @@ export const ProductCard = memo(function ProductCard({
 
   const safeIdx = slideIdx < slides.length ? slideIdx : 0;
 
-  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+  const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
     if (slides.length <= 1) return;
     touchStartX.current = e.touches[0]?.clientX ?? null;
     swipedRef.current = false;
     setPaused(true);
   };
 
-  const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+  const handleTouchEnd = (e: TouchEvent<HTMLElement>) => {
     if (slides.length <= 1 || touchStartX.current === null) {
       setPaused(false);
       return;
@@ -219,107 +219,194 @@ export const ProductCard = memo(function ProductCard({
         </div>
       </div>
 
-      {/* Sliding Preview Image */}
-      <div
-        role="button"
-        tabIndex={0}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        onClick={() => {
-          if (swipedRef.current) {
-            swipedRef.current = false;
-            return;
-          }
-          onViewProduct(product);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onViewProduct(product);
-          }
-        }}
-        aria-label={`View ${product.title}`}
-        className="relative mx-2 sm:mx-3.5 rounded-xl overflow-hidden bg-slate-900/5 aspect-[5/4] block group cursor-pointer focus-visible:outline-2 focus-visible:outline-violet-600"
-      >
-        {slides.map((src, idx) => {
-          const isCurrent = idx === safeIdx;
-          const isPrev =
-            slides.length > 1 &&
-            idx === (safeIdx - 1 + slides.length) % slides.length;
-          const slideMotion = isCurrent
-            ? 'opacity-100 translate-x-0 z-10'
-            : isPrev
-            ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
-            : 'opacity-0 translate-x-full z-0 pointer-events-none';
+      {/* Sliding Preview Image (directly opens demo video link when available) */}
+      {demoVideo ? (
+        <a
+          href={demoVideo.openUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onClick={(e) => {
+            if (swipedRef.current) {
+              swipedRef.current = false;
+              e.preventDefault();
+            }
+          }}
+          aria-label={`Watch demo video for ${product.title}`}
+          title="Click to open demo video"
+          className="relative mx-2 sm:mx-3.5 rounded-xl overflow-hidden bg-slate-900/5 aspect-[5/4] block group cursor-pointer focus-visible:outline-2 focus-visible:outline-violet-600"
+        >
+          {slides.map((src, idx) => {
+            const isCurrent = idx === safeIdx;
+            const isPrev =
+              slides.length > 1 &&
+              idx === (safeIdx - 1 + slides.length) % slides.length;
+            const slideMotion = isCurrent
+              ? 'opacity-100 translate-x-0 z-10'
+              : isPrev
+              ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
+              : 'opacity-0 translate-x-full z-0 pointer-events-none';
 
-          return (
-            <div
-              key={`${product.id}-slide-${idx}`}
-              className={`absolute inset-0 transition-[opacity,transform] duration-400 ease-out ${slideMotion}`}
-            >
-              <ResilientImage
-                src={src}
-                alt={`${product.title} preview ${idx + 1}`}
-                format={product.format}
-                fallbackTitle={product.title}
-                fillBackdrop={isCurrent}
-                eager={priority && idx === 0}
-                imgClassName="group-hover:scale-[1.02] transition-transform duration-200"
-              />
-            </div>
-          );
-        })}
+            return (
+              <div
+                key={`${product.id}-slide-${idx}`}
+                className={`absolute inset-0 transition-[opacity,transform] duration-400 ease-out ${slideMotion}`}
+              >
+                <ResilientImage
+                  src={src}
+                  alt={`${product.title} preview ${idx + 1}`}
+                  format={product.format}
+                  fallbackTitle={product.title}
+                  fillBackdrop={isCurrent}
+                  eager={priority && idx === 0}
+                  imgClassName="group-hover:scale-[1.02] transition-transform duration-200"
+                />
+              </div>
+            );
+          })}
 
-        {hasDemoVideo && (
           <span
-            className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-slate-950/85 border border-cyan-400/45 text-cyan-200 text-[10px] sm:text-[11px] font-bold tracking-wide shadow-sm"
-            title="Demo video available on product page"
+            className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-slate-950/90 hover:bg-cyan-950 border border-cyan-400/60 text-cyan-200 text-[10px] sm:text-[11px] font-bold tracking-wide shadow-sm"
+            title="Watch demo video"
           >
             <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
             <span>Demo</span>
           </span>
-        )}
 
-        {product.isFree ? (
-          <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-emerald-600 text-white">
-            FREE
-          </span>
-        ) : highlight.isVip ? (
-          <span className="vip-badge-3d overflow-hidden absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md border border-amber-400/65 text-amber-200 text-[10px] sm:text-[11px] font-extrabold tracking-wider">
-            <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 text-amber-300" />
-            <span>VIP</span>
-          </span>
-        ) : highlight.isHotSale ? (
-          <span className="hot-badge-3d hot-badge-pulse absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-white text-[10px] sm:text-[11px] font-extrabold tracking-wider">
-            <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
-            <span>HOT</span>
-          </span>
-        ) : showBadge ? (
-          <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-amber-500 text-white">
-            {showBadge}
-          </span>
-        ) : null}
+          {product.isFree ? (
+            <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-emerald-600 text-white">
+              FREE
+            </span>
+          ) : highlight.isVip ? (
+            <span className="vip-badge-3d overflow-hidden absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md border border-amber-400/65 text-amber-200 text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+              <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 text-amber-300" />
+              <span>VIP</span>
+            </span>
+          ) : highlight.isHotSale ? (
+            <span className="hot-badge-3d hot-badge-pulse absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-white text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+              <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
+              <span>HOT</span>
+            </span>
+          ) : showBadge ? (
+            <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-amber-500 text-white">
+              {showBadge}
+            </span>
+          ) : null}
 
-        {slides.length > 1 && (
-          <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/45 backdrop-blur-xs">
-            {slides.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                aria-label={`Show slide ${idx + 1}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPaused(true);
-                  setSlideIdx(idx);
-                }}
-                className={`h-1.5 rounded-full transition-all ${
-                  idx === safeIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/60'
-                }`}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+          {slides.length > 1 && (
+            <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/45 backdrop-blur-xs">
+              {slides.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Show slide ${idx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setPaused(true);
+                    setSlideIdx(idx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === safeIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/60'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </a>
+      ) : (
+        <div
+          role="button"
+          tabIndex={0}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onClick={() => {
+            if (swipedRef.current) {
+              swipedRef.current = false;
+              return;
+            }
+            onViewProduct(product);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onViewProduct(product);
+            }
+          }}
+          aria-label={`View ${product.title}`}
+          className="relative mx-2 sm:mx-3.5 rounded-xl overflow-hidden bg-slate-900/5 aspect-[5/4] block group cursor-pointer focus-visible:outline-2 focus-visible:outline-violet-600"
+        >
+          {slides.map((src, idx) => {
+            const isCurrent = idx === safeIdx;
+            const isPrev =
+              slides.length > 1 &&
+              idx === (safeIdx - 1 + slides.length) % slides.length;
+            const slideMotion = isCurrent
+              ? 'opacity-100 translate-x-0 z-10'
+              : isPrev
+              ? 'opacity-0 -translate-x-full z-0 pointer-events-none'
+              : 'opacity-0 translate-x-full z-0 pointer-events-none';
+
+            return (
+              <div
+                key={`${product.id}-slide-${idx}`}
+                className={`absolute inset-0 transition-[opacity,transform] duration-400 ease-out ${slideMotion}`}
+              >
+                <ResilientImage
+                  src={src}
+                  alt={`${product.title} preview ${idx + 1}`}
+                  format={product.format}
+                  fallbackTitle={product.title}
+                  fillBackdrop={isCurrent}
+                  eager={priority && idx === 0}
+                  imgClassName="group-hover:scale-[1.02] transition-transform duration-200"
+                />
+              </div>
+            );
+          })}
+
+          {product.isFree ? (
+            <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-emerald-600 text-white">
+              FREE
+            </span>
+          ) : highlight.isVip ? (
+            <span className="vip-badge-3d overflow-hidden absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md border border-amber-400/65 text-amber-200 text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+              <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 text-amber-300" />
+              <span>VIP</span>
+            </span>
+          ) : highlight.isHotSale ? (
+            <span className="hot-badge-3d hot-badge-pulse absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-white text-[10px] sm:text-[11px] font-extrabold tracking-wider">
+              <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current shrink-0" />
+              <span>HOT</span>
+            </span>
+          ) : showBadge ? (
+            <span className="absolute top-2 right-2 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide shadow-xs bg-amber-500 text-white">
+              {showBadge}
+            </span>
+          ) : null}
+
+          {slides.length > 1 && (
+            <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/45 backdrop-blur-xs">
+              {slides.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Show slide ${idx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPaused(true);
+                    setSlideIdx(idx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === safeIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/60'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Compact Card Body */}
       <div className="p-2.5 sm:p-4 flex-1 flex flex-col">

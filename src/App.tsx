@@ -114,6 +114,7 @@ import {
   CategoryFilter,
   convertPkrToInr,
   formatProductTypeLabel,
+  getProductAgeInfo,
   Order,
   OrderItem,
   OrderStatus,
@@ -176,6 +177,7 @@ import { sendOrderEmailAlert } from './utils/orderAlerts';
 
 const CATEGORY_FILTERS: CategoryFilter[] = [
   'All Files',
+  'New Predictor',
   'HTML Hack',
   'Trick Videos',
   'PDF Learning',
@@ -1158,10 +1160,20 @@ export default function App() {
     void recordProductStat(pid, 'view', isUnique);
   }, [storeHydrated, isCloudSeeded, currentView, selectedProduct?.id, isAdminAccount]);
 
+  const freshPredictorCount = useMemo(
+    () =>
+      products.filter((product) =>
+        Boolean(getProductAgeInfo(product.createdAt)?.isFresh)
+      ).length,
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     const matched = products.filter((product) => {
       const matchesCategory =
         activeCategory === 'All Files' ||
+        (activeCategory === 'New Predictor' &&
+          Boolean(getProductAgeInfo(product.createdAt)?.isFresh)) ||
         (activeCategory === 'HTML Hack' &&
           (product.format === 'HTML' ||
             /\.html?$/i.test(product.fileName || ''))) ||
@@ -1854,8 +1866,13 @@ export default function App() {
               >
                 {CATEGORY_FILTERS.map((cat) => {
                   const isActive = activeCategory === cat;
+                  const isNewTab = cat === 'New Predictor';
                   const simpleStyle = isActive
-                    ? 'btn-3d-dark text-white border border-slate-800'
+                    ? isNewTab
+                      ? 'btn-3d-emerald text-white border border-emerald-600'
+                      : 'btn-3d-dark text-white border border-slate-800'
+                    : isNewTab
+                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 shadow-[0_1px_2px_rgba(16,185,129,0.12)]'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-teal-50/70 hover:border-teal-300 hover:text-teal-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 
                   return (
@@ -1865,9 +1882,20 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setActiveCategory(cat)}
-                      className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 active:translate-y-[1px] active:scale-[0.98] transition-[background-color,border-color,color,transform] duration-150 ${simpleStyle}`}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-[background-color,border-color,color,transform] duration-150 ${simpleStyle}`}
                     >
-                      {cat}
+                      <span>{cat}</span>
+                      {isNewTab && freshPredictorCount > 0 && (
+                        <span
+                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                            isActive
+                              ? 'bg-white/25 text-white'
+                              : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {freshPredictorCount}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

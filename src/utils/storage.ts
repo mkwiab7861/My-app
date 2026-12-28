@@ -191,6 +191,7 @@ const VALID_VIEWS: AppView[] = [
 
 const VALID_CATEGORIES: CategoryFilter[] = [
   'All Files',
+  'New Predictor',
   'HTML Hack',
   'Trick Videos',
   'PDF Learning',

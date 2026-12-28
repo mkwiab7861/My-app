@@ -7,6 +7,7 @@ export function formatProductTypeLabel(format: ProductFormat | string): string {
 
 export type CategoryFilter =
   | 'All Files'
+  | 'New Predictor'
   | 'HTML Hack'
   | 'Trick Videos'
   | 'PDF Learning';
