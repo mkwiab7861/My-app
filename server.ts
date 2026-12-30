@@ -81,8 +81,7 @@ function loadFirebaseConfigForOg(): {
 const FIREBASE_OG_CFG = loadFirebaseConfigForOg();
 
 // --- Server-Side Telegram Bot Auto-Sender ---
-const DEFAULT_BLOGGER_STORE_URL =
-  'https://wingopredictorpropkr.blogspot.com/2026/12/expert-store.html';
+const DEFAULT_BLOGGER_STORE_URL = 'https://expertstore2.netlify.app';
 const TELEGRAM_TOKEN_PATTERN = /^\d{6,14}:[A-Za-z0-9_-]{25,64}$/;
 const TELEGRAM_SCHEDULER_TICK_MS = 60 * 1000;
 const TELEGRAM_MAX_SUBSCRIBERS = 5000;
@@ -666,9 +665,9 @@ async function getLiveStoreSnapshot(forceRefresh = false): Promise<LiveStoreSnap
 
   const rawPublicSite = refF ? sanitizeTelegramTargetUrl(readFsString(refF, 'publicSiteUrl')) : '';
   const publicSiteUrl =
-    rawPublicSite && !/\.netlify\.app/i.test(rawPublicSite)
-      ? rawPublicSite
-      : sanitizeTelegramTargetUrl(telegramState.config.targetUrl) || DEFAULT_BLOGGER_STORE_URL;
+    rawPublicSite ||
+    sanitizeTelegramTargetUrl(telegramState.config.targetUrl) ||
+    DEFAULT_BLOGGER_STORE_URL;
 
   const usingFirestore = products.length > 0;
   const resolvedProducts = usingFirestore ? products : STARTER_STORE_PRODUCTS;
@@ -1391,7 +1390,7 @@ function buildProductDetailView(
   }
 
   const productShareUrl = appendStoreQueryParams(
-    telegramState.config.targetUrl || snap.publicSiteUrl,
+    snap.publicSiteUrl || telegramState.config.targetUrl,
     { p: product.id }
   );
   const miniAppProductUrl = `${resolveLiveMiniAppBaseUrl()}/?p=${encodeURIComponent(product.id)}`;
@@ -1630,7 +1629,7 @@ function buildBuyMethodView(
   productIdForUrl?: string
 ): { text: string; keyboard: TgInlineButton[][] } {
   const productUrl = productIdForUrl
-    ? appendStoreQueryParams(telegramState.config.targetUrl || snap.publicSiteUrl, {
+    ? appendStoreQueryParams(snap.publicSiteUrl || telegramState.config.targetUrl, {
         p: productIdForUrl,
       })
     : sanitizeTelegramTargetUrl(telegramState.config.targetUrl) || snap.publicSiteUrl;

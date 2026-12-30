@@ -32,8 +32,7 @@ import { isVaultUserId } from './firestoreStore';
 
 const REFERRAL_STORAGE_KEY = 'awe_referral_code_v1';
 
-export const DEFAULT_PUBLIC_SITE_URL =
-  'https://wingopredictorpropkr.blogspot.com/2026/12/expert-store.html';
+export const DEFAULT_PUBLIC_SITE_URL = 'https://expertstore2.netlify.app';
 
 export const DEFAULT_REFERRAL_SETTINGS: ReferralSettings = {
   enabled: true,
@@ -74,18 +73,9 @@ function sanitizePublicSiteUrl(raw?: string): string {
   }
 }
 
-function isLegacyNetlifyUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname.toLowerCase().endsWith('.netlify.app');
-  } catch {
-    return false;
-  }
-}
-
 export function resolvePublicSiteBaseUrl(configuredUrl?: string): string {
   const fromConfig = sanitizePublicSiteUrl(configuredUrl);
-  if (fromConfig && !isLegacyNetlifyUrl(fromConfig)) return fromConfig;
+  if (fromConfig) return fromConfig;
 
   return DEFAULT_PUBLIC_SITE_URL;
 }
