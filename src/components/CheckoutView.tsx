@@ -536,12 +536,12 @@ export function CheckoutView({
                       paymentSettings.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
                     }
                     qrValue={
-                      paymentSettings.phonepeUpiId || 'koderma72569440371@axl'
+                      paymentSettings.phonepeUpiId || '7256944037-3@ybl'
                     }
                     label="PhonePe · Indian"
                     subtitle={
                       paymentSettings.phonepeTitle ||
-                      'Basanti Devi (PhonePe UPI)'
+                      'Rohit Pandit (PhonePe UPI)'
                     }
                   />
                   <div className="flex-1 w-full space-y-3 min-w-0">
@@ -563,7 +563,7 @@ export function CheckoutView({
                       </span>
                       <span className="text-sm font-semibold text-slate-900 truncate">
                         {paymentSettings.phonepeTitle ||
-                          'Basanti Devi (PhonePe UPI)'}
+                          'Rohit Pandit (PhonePe UPI)'}
                       </span>
                     </div>
 
@@ -609,9 +609,9 @@ export function CheckoutView({
                             paymentSettings.phonepeUpiId.trim()
                           )}&pn=${encodeURIComponent(
                             (
-                              paymentSettings.phonepeTitle || 'Basanti Devi'
+                              paymentSettings.phonepeTitle || 'Rohit Pandit'
                             ).replace(/\s*\([^)]*\)\s*/g, '').trim() ||
-                              'Basanti Devi'
+                              'Rohit Pandit'
                           )}&am=${totalInr}&cu=INR&tn=${encodeURIComponent(
                             'Expert Store Order'
                           )}`}

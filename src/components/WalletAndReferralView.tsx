@@ -1071,7 +1071,7 @@ export function WalletAndReferralView({
                       paymentSettings.phonepeQrUrl || DEFAULT_PHONEPE_QR_PATH
                     }
                     qrValue={
-                      paymentSettings.phonepeUpiId || 'koderma72569440371@axl'
+                      paymentSettings.phonepeUpiId || '7256944037-3@ybl'
                     }
                     label="PhonePe · Deposit"
                     compact
@@ -1081,7 +1081,7 @@ export function WalletAndReferralView({
                       <span className="text-slate-500">Account Name</span>
                       <span className="font-semibold text-slate-900">
                         {paymentSettings.phonepeTitle ||
-                          'Basanti Devi (PhonePe UPI)'}
+                          'Rohit Pandit (PhonePe UPI)'}
                       </span>
                     </div>
                     {paymentSettings.phonepeUpiId && (

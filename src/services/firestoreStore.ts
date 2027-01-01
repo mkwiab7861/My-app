@@ -421,14 +421,17 @@ export function subscribePublicStore(
           nayapayQrUrl: String(d.nayapayQrUrl ?? ''),
           phonepeTitle:
             usingLegacyOrEmptyQr &&
-            (!rawPhonepeTitle || rawPhonepeTitle === 'PhonePe India (UPI)')
+            (!rawPhonepeTitle ||
+              rawPhonepeTitle === 'PhonePe India (UPI)' ||
+              rawPhonepeTitle === 'Basanti Devi (PhonePe UPI)')
               ? DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
-                'Basanti Devi (PhonePe UPI)'
+                'Rohit Pandit (PhonePe UPI)'
               : rawPhonepeTitle ||
                 DEFAULT_PAYMENT_SETTINGS.phonepeTitle ||
-                'Basanti Devi (PhonePe UPI)',
+                'Rohit Pandit (PhonePe UPI)',
           phonepeUpiId:
-            usingLegacyOrEmptyQr && !rawPhonepeUpiId
+            usingLegacyOrEmptyQr &&
+            (!rawPhonepeUpiId || rawPhonepeUpiId === 'koderma72569440371@axl')
               ? DEFAULT_PAYMENT_SETTINGS.phonepeUpiId || ''
               : rawPhonepeUpiId,
           phonepeQrUrl: usingLegacyOrEmptyQr

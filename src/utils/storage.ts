@@ -108,13 +108,16 @@ export function loadPaymentSettings(): PaymentSettings {
     ...merged,
     phonepeQrUrl: isLegacy ? DEFAULT_PHONEPE_QR_PATH : rawQr,
     phonepeUpiId:
-      isLegacy && !String(merged.phonepeUpiId ?? '').trim()
+      isLegacy &&
+      (!String(merged.phonepeUpiId ?? '').trim() ||
+        String(merged.phonepeUpiId ?? '').trim() === 'koderma72569440371@axl')
         ? DEFAULT_PAYMENT_SETTINGS.phonepeUpiId
         : merged.phonepeUpiId,
     phonepeTitle:
       isLegacy &&
       (!String(merged.phonepeTitle ?? '').trim() ||
-        merged.phonepeTitle === 'PhonePe India (UPI)')
+        merged.phonepeTitle === 'PhonePe India (UPI)' ||
+        merged.phonepeTitle === 'Basanti Devi (PhonePe UPI)')
         ? DEFAULT_PAYMENT_SETTINGS.phonepeTitle
         : merged.phonepeTitle,
   };

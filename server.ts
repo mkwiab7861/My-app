@@ -90,14 +90,15 @@ const TELEGRAM_MAX_INQUIRIES = 100;
 const TELEGRAM_STORE_CACHE_TTL_MS = 15 * 1000;
 const TELEGRAM_ADMIN_LINK_TTL_MS = 10 * 60 * 1000;
 
-const DEFAULT_PHONEPE_QR_PATH = '/assets/aistudio/phonepe_qr_koderma_clean.png';
-const DEFAULT_PHONEPE_TITLE = 'Basanti Devi (PhonePe UPI)';
-const DEFAULT_PHONEPE_UPI = 'koderma72569440371@axl';
+const DEFAULT_PHONEPE_QR_PATH = '/assets/aistudio/phonepe_qr_rohit_clean.png';
+const DEFAULT_PHONEPE_TITLE = 'Rohit Pandit (PhonePe UPI)';
+const DEFAULT_PHONEPE_UPI = '7256944037-3@ybl';
 const DEFAULT_NAYAPAY_TITLE = 'Muhammad Asif';
 const DEFAULT_USDT_ADDRESS = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
 const DEFAULT_USDT_NETWORK = 'TRC20 / BEP20';
 const LEGACY_PHONEPE_QR_PATHS = [
   '/assets/aistudio/Screenshot_20261217-181211_432c5b83.jpg',
+  '/assets/aistudio/phonepe_qr_koderma_clean.png',
 ];
 
 interface TelegramCartItem {
@@ -701,11 +702,16 @@ async function getLiveStoreSnapshot(forceRefresh = false): Promise<LiveStoreSnap
     nayapayQrUrl: paymentsF ? readFsString(paymentsF, 'nayapayQrUrl').trim() : '',
     phonepeTitle:
       usingLegacyPhonepe &&
-      (!rawPhonepeTitle || rawPhonepeTitle === 'PhonePe India (UPI)')
+      (!rawPhonepeTitle ||
+        rawPhonepeTitle === 'PhonePe India (UPI)' ||
+        rawPhonepeTitle === 'Basanti Devi (PhonePe UPI)')
         ? DEFAULT_PHONEPE_TITLE
         : rawPhonepeTitle || DEFAULT_PHONEPE_TITLE,
     phonepeUpiId:
-      usingLegacyPhonepe && !rawPhonepeUpiId ? DEFAULT_PHONEPE_UPI : rawPhonepeUpiId,
+      usingLegacyPhonepe &&
+      (!rawPhonepeUpiId || rawPhonepeUpiId === 'koderma72569440371@axl')
+        ? DEFAULT_PHONEPE_UPI
+        : rawPhonepeUpiId,
     phonepeQrUrl: usingLegacyPhonepe ? DEFAULT_PHONEPE_QR_PATH : rawPhonepeQr,
     usdtAddress: (paymentsF && readFsString(paymentsF, 'usdtAddress')) || DEFAULT_USDT_ADDRESS,
     usdtNetwork: (paymentsF && readFsString(paymentsF, 'usdtNetwork')) || DEFAULT_USDT_NETWORK,
@@ -850,7 +856,7 @@ async function resolvePaymentQrAsset(
     }
   }
 
-  // 3) Local trusted asset (e.g. /assets/aistudio/phonepe_qr_koderma_clean.png)
+  // 3) Local trusted asset (e.g. /assets/aistudio/phonepe_qr_rohit_clean.png)
   if (trimmed.startsWith('/assets/aistudio/')) {
     const local = getLocalTrustedQrBuffer(trimmed);
     if (local) {
