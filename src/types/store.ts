@@ -10,7 +10,7 @@ export type CategoryFilter =
   | 'New Predictor'
   | 'HTML Hack'
   | 'Trick Videos'
-  | 'PDF Learning';
+  | 'Demo Test';
 
 export type PaymentMethod = 'NayaPay' | 'PhonePe' | 'USDT' | 'Wallet';
 
@@ -164,6 +164,11 @@ export interface Product {
   thumbnails: string[];
   downloadUrl: string;
   demoVideoUrl?: string;
+  demoPredictorUrl?: string;
+  depositGateEnabled?: boolean;
+  requiredDepositAmount?: number;
+  depositInviteUrl?: string;
+  depositInviteCode?: string;
   createdAt: string;
 }
 
@@ -402,3 +407,70 @@ export interface Coupon {
   createdAt: string;
   updatedAt?: string;
 }
+
+export type DemoTestUserKind = 'google' | 'vault' | 'guest';
+
+export type DemoTestStatus = 'active' | 'completed' | 'expired';
+
+export interface DemoTestSession {
+  id: string;
+  userId: string;
+  userKind: DemoTestUserKind;
+  userName: string;
+  username?: string;
+  userContact?: string;
+  productId: string;
+  productTitle: string;
+  productFormat: ProductFormat;
+  status: DemoTestStatus;
+  winsShown: number;
+  maxWins: number;
+  durationSeconds: number;
+  startedAt: string;
+  endsAt: string;
+  completedAt?: string;
+  deviceHint?: string;
+  updatedAt?: string;
+}
+
+export const DEFAULT_DEPOSIT_INVITE_URL =
+  'https://futureworldgm.com/register?invite=FWG01864811';
+export const DEFAULT_DEPOSIT_INVITE_CODE = 'FWG01864811';
+export const DEFAULT_REQUIRED_DEPOSIT_AMOUNT = 2000;
+
+export type DepositGateStatus =
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED'
+  | 'REJECTED';
+
+export type DepositGateVerificationSource =
+  | 'manual'
+  | 'admin'
+  | 'webhook'
+  | 'api';
+
+export interface DepositGateClaim {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmailOrPhone: string;
+  productId: string;
+  productTitle: string;
+  inviteCode: string;
+  inviteUrl: string;
+  requiredDepositAmount: number;
+  platformUid: string;
+  claimedDepositAmount: number;
+  transactionRef?: string;
+  screenshotUrl?: string;
+  status: DepositGateStatus;
+  verificationSource: DepositGateVerificationSource;
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  unlockedDownloadUrl?: string;
+  attemptCount: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+

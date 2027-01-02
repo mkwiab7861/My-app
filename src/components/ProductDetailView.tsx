@@ -14,21 +14,28 @@ import {
   ExternalLink,
   FileText,
   Flame,
+  FlaskConical,
+  Gift,
   Headphones,
   Heart,
   Image as ImageIcon,
   Info,
   Link2,
+  Lock,
   Play,
   PlayCircle,
   Send,
   Share2,
   ShoppingCart,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import { buildProductShareUrl } from '../services/walletStore';
 import {
   convertPkrToInr,
+  DEFAULT_DEPOSIT_INVITE_CODE,
+  DEFAULT_REQUIRED_DEPOSIT_AMOUNT,
+  DepositGateClaim,
   formatProductTypeLabel,
   getProductAgeInfo,
   Product,
@@ -54,6 +61,10 @@ interface ProductDetailViewProps {
   onAddToCart: (product: Product) => void;
   onDownloadFree: (product: Product) => void;
   onCopyLink?: (url: string, label: string) => void;
+  demoStatus?: 'available' | 'active' | 'used';
+  onStartDemo?: (product: Product) => void;
+  depositClaim?: DepositGateClaim | null;
+  onOpenDepositGate?: (product: Product) => void;
 }
 
 export function ProductDetailView({
@@ -71,6 +82,10 @@ export function ProductDetailView({
   onAddToCart,
   onDownloadFree,
   onCopyLink,
+  demoStatus = 'available',
+  onStartDemo,
+  depositClaim,
+  onOpenDepositGate,
 }: ProductDetailViewProps) {
   const [linkCopied, setLinkCopied] = useState(false);
   const productShareUrl = useMemo(
@@ -634,6 +649,114 @@ export function ProductDetailView({
                 </>
               )}
             </div>
+
+            {onStartDemo && (
+              <button
+                type="button"
+                onClick={() => onStartDemo(product)}
+                className={`mt-2 w-full min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all ${
+                  demoStatus === 'used'
+                    ? 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+                    : demoStatus === 'active'
+                    ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                    : 'bg-cyan-50 border-cyan-300 text-cyan-800 hover:bg-cyan-100'
+                }`}
+              >
+                {demoStatus === 'used' ? (
+                  <>
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>Demo Already Used · View Summary</span>
+                  </>
+                ) : demoStatus === 'active' ? (
+                  <>
+                    <FlaskConical className="w-4 h-4 shrink-0" />
+                    <span>Resume Active 1-Time Demo Test</span>
+                  </>
+                ) : (
+                  <>
+                    <FlaskConical className="w-4 h-4 shrink-0" />
+                    <span>Try Free 1-Time Demo Test (3 Min · 4 Wins)</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {product.depositGateEnabled && onOpenDepositGate && (
+              <div className="mt-2.5 rounded-xl border border-amber-300 bg-gradient-to-br from-amber-50/90 to-orange-50/80 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                    {depositClaim?.status === 'VERIFIED' ? (
+                      <Unlock className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Gift className="w-4 h-4 text-amber-600 shrink-0" />
+                    )}
+                    <span>
+                      {depositClaim?.status === 'VERIFIED'
+                        ? 'Invite Verified · Product Unlocked'
+                        : depositClaim?.status === 'PENDING_VERIFICATION'
+                        ? 'Verification Pending (Locked)'
+                        : depositClaim?.status === 'REJECTED'
+                        ? 'Verification Rejected · Re-submit'
+                        : 'Unlock / Buy via Invite Deposit'}
+                    </span>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[10px] font-mono font-bold text-amber-800 shrink-0">
+                    {product.depositInviteCode || DEFAULT_DEPOSIT_INVITE_CODE}
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-950/85 leading-snug">
+                  1. Register via invite · 2. Deposit{' '}
+                  <strong>
+                    {(
+                      product.requiredDepositAmount ||
+                      DEFAULT_REQUIRED_DEPOSIT_AMOUNT
+                    ).toLocaleString('en-US')}
+                  </strong>{' '}
+                  · 3. Verify &amp; open product.{' '}
+                  <span className="text-amber-900/75">
+                    (رجسٹر کریں ← ڈپازٹ ← تصدیق کے بعد ان لاک)
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {depositClaim?.status === 'VERIFIED' &&
+                    depositClaim.unlockedDownloadUrl && (
+                      <a
+                        href={depositClaim.unlockedDownloadUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>Open Unlocked Product</span>
+                      </a>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenDepositGate(product)}
+                    className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs ${
+                      depositClaim?.status === 'VERIFIED'
+                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                        : depositClaim?.status === 'PENDING_VERIFICATION'
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : depositClaim?.status === 'REJECTED'
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950'
+                    }`}
+                  >
+                    <Gift className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {depositClaim?.status === 'VERIFIED'
+                        ? 'View Verification Status'
+                        : depositClaim?.status === 'PENDING_VERIFICATION'
+                        ? 'Check Pending Status'
+                        : depositClaim?.status === 'REJECTED'
+                        ? 'Re-submit Deposit Proof'
+                        : 'Unlock / Buy via Invite'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* File Details, How-to-Pay Steps & Description Below CTA */}
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">

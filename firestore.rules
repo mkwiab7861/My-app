@@ -102,7 +102,9 @@ service cloud.firestore {
           'subtitle', 'description', 'isFree', 'pricePkr', 'originalPricePkr',
           'priceUsdt', 'discountBadge', 'offerTag', 'deliveryNote',
           'noteBox', 'bonusNote', 'previewImage', 'thumbnails',
-          'freeDownloadUrl', 'demoVideoUrl', 'createdAt', 'updatedAt'
+          'freeDownloadUrl', 'demoVideoUrl', 'demoPredictorUrl',
+          'depositGateEnabled', 'requiredDepositAmount', 'depositInviteUrl', 'depositInviteCode',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.brandPrefix is string && data.brandPrefix.size() >= 1 && data.brandPrefix.size() <= 20 &&
@@ -129,6 +131,11 @@ service cloud.firestore {
         (!('freeDownloadUrl' in data) || (data.freeDownloadUrl is string && data.freeDownloadUrl.size() <= 1000)) &&
         (data.isFree == true || !('freeDownloadUrl' in data) || data.freeDownloadUrl == '') &&
         (!('demoVideoUrl' in data) || (data.demoVideoUrl is string && data.demoVideoUrl.size() <= 500 && (data.demoVideoUrl == '' || data.demoVideoUrl.matches('^https://.*')))) &&
+        (!('demoPredictorUrl' in data) || (data.demoPredictorUrl is string && data.demoPredictorUrl.size() <= 500 && (data.demoPredictorUrl == '' || data.demoPredictorUrl.matches('^https://.*')))) &&
+        (!('depositGateEnabled' in data) || data.depositGateEnabled is bool) &&
+        (!('requiredDepositAmount' in data) || (data.requiredDepositAmount is number && data.requiredDepositAmount >= 1 && data.requiredDepositAmount <= 10000000)) &&
+        (!('depositInviteUrl' in data) || (data.depositInviteUrl is string && data.depositInviteUrl.size() <= 500 && (data.depositInviteUrl == '' || data.depositInviteUrl.matches('^https://.*')))) &&
+        (!('depositInviteCode' in data) || (data.depositInviteCode is string && data.depositInviteCode.size() <= 40 && (data.depositInviteCode == '' || data.depositInviteCode.matches('^[A-Za-z0-9_\\-]+$')))) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -461,6 +468,85 @@ service cloud.firestore {
         data.hourlyMessage is string && data.hourlyMessage.size() >= 1 && data.hourlyMessage.size() <= 2500 &&
         data.intervalMinutes is int && data.intervalMinutes >= 1 && data.intervalMinutes <= 1440 &&
         (!('ownerChatId' in data) || (data.ownerChatId is string && data.ownerChatId.size() <= 30 && data.ownerChatId.matches('^[0-9]*$'))) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDemoTestSession(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userKind', 'userName',
+          'productId', 'productTitle', 'productFormat',
+          'status', 'winsShown', 'maxWins', 'durationSeconds',
+          'startedAt', 'endsAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userKind', 'userName', 'username', 'userContact',
+          'productId', 'productTitle', 'productFormat',
+          'status', 'winsShown', 'maxWins', 'durationSeconds',
+          'startedAt', 'endsAt', 'completedAt', 'deviceHint', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.id == data.userId + '__' + data.productId &&
+        data.userKind in ['google', 'vault', 'guest'] &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 40)) &&
+        (!('userContact' in data) || (data.userContact is string && data.userContact.size() <= 120)) &&
+        isValidId(data.productId) &&
+        data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 140 &&
+        data.productFormat in ['HTML', 'APK', 'VIDEO', 'PDF', 'TOOL'] &&
+        data.status in ['active', 'completed', 'expired'] &&
+        data.winsShown is int && data.winsShown >= 0 && data.winsShown <= 4 &&
+        data.maxWins == 4 &&
+        data.durationSeconds == 180 &&
+        data.startedAt is timestamp &&
+        data.endsAt is string && data.endsAt.size() >= 10 && data.endsAt.size() <= 40 &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40)) &&
+        (!('deviceHint' in data) || (data.deviceHint is string && data.deviceHint.size() <= 160)) &&
+        data.updatedAt == request.time;
+    }
+
+    function isDepositGateClaimId(id) {
+      return id is string && id.matches('^DGC-[0-9]{6}-[a-f0-9]{16}$');
+    }
+
+    function isValidDepositGateClaim(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'userEmailOrPhone',
+          'productId', 'productTitle', 'inviteCode', 'inviteUrl',
+          'requiredDepositAmount', 'platformUid', 'claimedDepositAmount',
+          'status', 'verificationSource', 'attemptCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userName', 'userEmailOrPhone',
+          'productId', 'productTitle', 'inviteCode', 'inviteUrl',
+          'requiredDepositAmount', 'platformUid', 'claimedDepositAmount',
+          'transactionRef', 'screenshotUrl',
+          'status', 'verificationSource', 'rejectionReason',
+          'verifiedAt', 'verifiedBy', 'unlockedDownloadUrl',
+          'attemptCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isDepositGateClaimId(data.id) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.userEmailOrPhone is string && data.userEmailOrPhone.size() >= 3 && data.userEmailOrPhone.size() <= 140 &&
+        isValidId(data.productId) &&
+        data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 140 &&
+        data.inviteCode is string && data.inviteCode.size() >= 3 && data.inviteCode.size() <= 40 && data.inviteCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.inviteUrl is string && data.inviteUrl.size() >= 8 && data.inviteUrl.size() <= 500 && data.inviteUrl.matches('^https://.*') &&
+        data.requiredDepositAmount is number && data.requiredDepositAmount >= 1 && data.requiredDepositAmount <= 10000000 &&
+        data.platformUid is string && data.platformUid.size() >= 2 && data.platformUid.size() <= 80 &&
+        data.claimedDepositAmount is number && data.claimedDepositAmount >= data.requiredDepositAmount && data.claimedDepositAmount <= 100000000 &&
+        (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 120)) &&
+        (!('screenshotUrl' in data) || (data.screenshotUrl is string && data.screenshotUrl.size() <= 140000 && data.screenshotUrl.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$'))) &&
+        data.status in ['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] &&
+        data.verificationSource in ['manual', 'admin', 'webhook', 'api'] &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+        (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40)) &&
+        (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 120)) &&
+        (!('unlockedDownloadUrl' in data) || (data.unlockedDownloadUrl is string && data.unlockedDownloadUrl.size() <= 1000 && (data.unlockedDownloadUrl == '' || data.unlockedDownloadUrl.matches('^https?://.*')))) &&
+        data.attemptCount is int && data.attemptCount >= 1 && data.attemptCount <= 20 &&
+        data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }
 
@@ -880,6 +966,129 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isAdmin() && isValidTelegramBotSecret(incoming());
       allow delete: if isAdmin();
+    }
+
+    // One-time per-user per-product predictor demo test sessions (strict lock + admin history)
+    match /demo_test_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (
+        isAdmin() ||
+        (isSignedIn() && (
+          (resource != null && resource.data.userId == request.auth.uid) ||
+          (resource == null && sessionId.matches('^' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$'))
+        )) ||
+        sessionId.matches('^(v|g)_[a-f0-9]{36}__[a-zA-Z0-9_\\-]+$')
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(sessionId) &&
+        isValidDemoTestSession(incoming()) &&
+        incoming().id == sessionId &&
+        incoming().status == 'active' &&
+        incoming().winsShown == 0 &&
+        incoming().startedAt == request.time &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        (
+          (isSignedIn() && incoming().userKind == 'google' && incoming().userId == request.auth.uid) ||
+          (isVaultId(incoming().userId) && incoming().userKind == 'vault') ||
+          (isGuestId(incoming().userId) && incoming().userKind == 'guest')
+        );
+      allow update: if isValidId(sessionId) &&
+        isValidDemoTestSession(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().userKind == existing().userKind &&
+        incoming().productId == existing().productId &&
+        incoming().startedAt == existing().startedAt &&
+        incoming().endsAt == existing().endsAt &&
+        incoming().maxWins == existing().maxWins &&
+        incoming().durationSeconds == existing().durationSeconds &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'winsShown', 'status', 'completedAt', 'updatedAt'
+        ]) &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'active' &&
+            incoming().winsShown >= existing().winsShown &&
+            incoming().winsShown <= 4 &&
+            (
+              (isSignedIn() && existing().userId == request.auth.uid) ||
+              sessionId.matches('^(v|g)_[a-f0-9]{36}__[a-zA-Z0-9_\\-]+$')
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // Referral & Deposit-Gated Product Unlock claims (strict anti-bypass state machine)
+    match /deposit_gate_claims/{claimId} {
+      allow get: if isDepositGateClaimId(claimId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
+        isDepositGateClaimId(claimId)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isDepositGateClaimId(claimId) &&
+        isValidDepositGateClaim(incoming()) &&
+        incoming().id == claimId &&
+        incoming().status == 'PENDING_VERIFICATION' &&
+        incoming().verificationSource == 'manual' &&
+        incoming().attemptCount == 1 &&
+        (!('unlockedDownloadUrl' in incoming()) || incoming().unlockedDownloadUrl == '') &&
+        (!('verifiedAt' in incoming()) || incoming().verifiedAt == '') &&
+        (!('verifiedBy' in incoming()) || incoming().verifiedBy == '') &&
+        (!('rejectionReason' in incoming()) || incoming().rejectionReason == '') &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        get(/databases/$(database)/documents/products/$(incoming().productId)).data.depositGateEnabled == true &&
+        (
+          !('requiredDepositAmount' in get(/databases/$(database)/documents/products/$(incoming().productId)).data) ||
+          incoming().requiredDepositAmount >= get(/databases/$(database)/documents/products/$(incoming().productId)).data.requiredDepositAmount
+        ) &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isVaultId(incoming().userId) ||
+          isGuestId(incoming().userId)
+        );
+      allow update: if isDepositGateClaimId(claimId) &&
+        isValidDepositGateClaim(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().productId == existing().productId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().requiredDepositAmount == existing().requiredDepositAmount &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'verificationSource', 'rejectionReason',
+              'verifiedAt', 'verifiedBy', 'unlockedDownloadUrl', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'REJECTED' &&
+            incoming().status == 'PENDING_VERIFICATION' &&
+            incoming().verificationSource == 'manual' &&
+            incoming().attemptCount == existing().attemptCount + 1 &&
+            (!('unlockedDownloadUrl' in incoming()) || incoming().unlockedDownloadUrl == '') &&
+            (!('verifiedAt' in incoming()) || incoming().verifiedAt == '') &&
+            (!('verifiedBy' in incoming()) || incoming().verifiedBy == '') &&
+            (!('rejectionReason' in incoming()) || incoming().rejectionReason == '') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'platformUid', 'claimedDepositAmount', 'transactionRef',
+              'screenshotUrl', 'userEmailOrPhone', 'userName',
+              'status', 'verificationSource', 'rejectionReason',
+              'verifiedAt', 'verifiedBy', 'unlockedDownloadUrl',
+              'attemptCount', 'updatedAt'
+            ]) &&
+            (
+              (isSignedIn() && existing().userId == request.auth.uid) ||
+              isVaultId(existing().userId) ||
+              isGuestId(existing().userId)
+            )
+          )
+        );
+      allow delete: if isAdmin() && isDepositGateClaimId(claimId);
     }
 
     // Admins registry

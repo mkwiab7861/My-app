@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Eye,
+  Gift,
   ImageUp,
   Link2,
   Lock,
@@ -48,8 +49,12 @@ import {
   convertPkrToInr,
   convertPkrToUsdt,
   Coupon,
+  DEFAULT_DEPOSIT_INVITE_CODE,
+  DEFAULT_DEPOSIT_INVITE_URL,
   DEFAULT_PKR_PER_INR,
   DEFAULT_PKR_PER_USDT,
+  DEFAULT_REQUIRED_DEPOSIT_AMOUNT,
+  DepositGateClaim,
   formatProductTypeLabel,
   Order,
   OrderStatus,
@@ -57,6 +62,7 @@ import {
   Product,
   ProductFormat,
   ProductStats,
+  DemoTestSession,
   ReferralSettings,
   StoreDataBackup,
   StoreSettings,
@@ -76,9 +82,16 @@ import {
   saveAdminTab,
 } from '../utils/storage';
 import { checkOrderAlertStatus } from '../utils/orderAlerts';
+import { AdminDemoHistoryTab } from './AdminDemoHistoryTab';
+import { AdminDepositGateTab } from './AdminDepositGateTab';
 import { AdminSupportInbox } from './AdminSupportInbox';
 import { AdminTelegramBotTab } from './AdminTelegramBotTab';
 import { AdminWalletAndReferralTab } from './AdminWalletAndReferralTab';
+import { normalizeDemoPredictorUrl } from '../services/demoTestStore';
+import {
+  normalizeHttpsUrl,
+  normalizeInviteCode,
+} from '../services/depositGateStore';
 import { PaymentQrBox } from './PaymentQrBox';
 import {
   PaymentScreenshotLightbox,
@@ -98,6 +111,9 @@ interface AdminPanelProps {
   supportTickets: SupportTicket[];
   referralSettings: ReferralSettings;
   walletTransactions: WalletTransaction[];
+  demoSessions: DemoTestSession[];
+  depositClaims: DepositGateClaim[];
+  adminEmail: string;
   isCloudSeeded: boolean;
   onBackToCatalog: () => void;
   onLockAdmin: () => void;
@@ -119,6 +135,8 @@ type AdminTab =
   | 'wallet'
   | 'support'
   | 'telegram'
+  | 'demos'
+  | 'deposit_gate'
   | 'analytics'
   | 'members'
   | 'products'
@@ -152,6 +170,11 @@ const EMPTY_PRODUCT: Product = {
   ],
   downloadUrl: '',
   demoVideoUrl: '',
+  demoPredictorUrl: '',
+  depositGateEnabled: false,
+  requiredDepositAmount: DEFAULT_REQUIRED_DEPOSIT_AMOUNT,
+  depositInviteUrl: DEFAULT_DEPOSIT_INVITE_URL,
+  depositInviteCode: DEFAULT_DEPOSIT_INVITE_CODE,
   createdAt: '',
 };
 
@@ -186,6 +209,9 @@ export function AdminPanel({
   onSaveStoreSettings,
   referralSettings,
   walletTransactions,
+  demoSessions,
+  depositClaims,
+  adminEmail,
   onSavePaymentSettings,
   onSaveReferralSettings,
   onSaveProduct,
@@ -263,6 +289,10 @@ export function AdminPanel({
 
   const pendingWalletCount = walletTransactions.filter(
     (t) => t.status === 'Pending'
+  ).length;
+
+  const pendingDepositGateCount = depositClaims.filter(
+    (c) => c.status === 'PENDING_VERIFICATION'
   ).length;
 
   const handleSaveStoreForm = async (e: FormEvent) => {
@@ -532,6 +562,26 @@ export function AdminPanel({
         ? 'FREE'
         : editingProduct.discountBadge?.trim() || undefined,
       demoVideoUrl: normalizeDemoVideoUrl(editingProduct.demoVideoUrl) || undefined,
+      demoPredictorUrl:
+        normalizeDemoPredictorUrl(editingProduct.demoPredictorUrl) || undefined,
+      depositGateEnabled: Boolean(editingProduct.depositGateEnabled),
+      requiredDepositAmount: editingProduct.depositGateEnabled
+        ? Math.max(
+            1,
+            Math.round(
+              Number(editingProduct.requiredDepositAmount) ||
+                DEFAULT_REQUIRED_DEPOSIT_AMOUNT
+            )
+          )
+        : undefined,
+      depositInviteUrl: editingProduct.depositGateEnabled
+        ? normalizeHttpsUrl(editingProduct.depositInviteUrl) ||
+          DEFAULT_DEPOSIT_INVITE_URL
+        : undefined,
+      depositInviteCode: editingProduct.depositGateEnabled
+        ? normalizeInviteCode(editingProduct.depositInviteCode) ||
+          DEFAULT_DEPOSIT_INVITE_CODE
+        : undefined,
       thumbnails: cleanSlides.length > 0 ? cleanSlides : [slide1],
     };
 
@@ -737,6 +787,14 @@ export function AdminPanel({
                   : `Support (${supportTickets.length})`,
             },
             { id: 'telegram', label: 'Telegram Bot' },
+            { id: 'demos', label: `Demo History (${demoSessions.length})` },
+            {
+              id: 'deposit_gate',
+              label:
+                pendingDepositGateCount > 0
+                  ? `Invite Gate (${pendingDepositGateCount} Pending)`
+                  : `Invite Gate (${depositClaims.length})`,
+            },
             { id: 'analytics', label: 'Views & Clicks' },
             { id: 'members', label: `Members (${members.length})` },
             { id: 'products', label: `Products (${products.length})` },
@@ -788,6 +846,21 @@ export function AdminPanel({
       {activeTab === 'telegram' && (
         <AdminTelegramBotTab
           defaultStoreUrl={referralSettings.publicSiteUrl}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* TAB: DEMO TEST HISTORY */}
+      {activeTab === 'demos' && (
+        <AdminDemoHistoryTab sessions={demoSessions} onNotify={onNotify} />
+      )}
+
+      {/* TAB: DEPOSIT-GATED INVITE UNLOCK QUEUE */}
+      {activeTab === 'deposit_gate' && (
+        <AdminDepositGateTab
+          claims={depositClaims}
+          products={products}
+          adminEmail={adminEmail}
           onNotify={onNotify}
         />
       )}
@@ -1938,6 +2011,157 @@ export function AdminPanel({
                   })()}
               </div>
 
+              <div className="rounded-xl border border-cyan-200 bg-cyan-50/50 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-cyan-950">
+                    <Link2 className="w-3.5 h-3.5 text-cyan-700" />
+                    <span>Real Live Predictor Demo URL (Opens in Demo Test Tab)</span>
+                  </label>
+                  {!editingProduct.demoPredictorUrl?.trim() &&
+                    normalizeDemoPredictorUrl(editingProduct.downloadUrl) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            demoPredictorUrl: editingProduct.downloadUrl,
+                          })
+                        }
+                        className="min-h-[28px] px-2.5 rounded-lg bg-white border border-cyan-300 text-cyan-800 hover:bg-cyan-100 text-[11px] font-semibold"
+                      >
+                        Use Product Link
+                      </button>
+                    )}
+                </div>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={editingProduct.demoPredictorUrl || ''}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      demoPredictorUrl: e.target.value,
+                    })
+                  }
+                  placeholder="https://your-real-predictor-link.netlify.app/..."
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-cyan-200 bg-white focus:border-cyan-600 focus:outline-none text-xs sm:text-sm font-mono"
+                />
+                <p className="text-[11px] text-cyan-900/80 leading-snug">
+                  Paste your real live HTML predictor URL (HTTPS) so visitors can test the <strong>actual predictor</strong> for 3 min / 4 wins inside the Demo Test tab before it auto-locks. For automatic win-counting inside your HTML file, call:{' '}
+                  <code className="bg-white border border-cyan-200 px-1.5 py-0.5 rounded font-mono text-[10px]">
+                    window.parent.postMessage(&#123; type: &apos;EXPERT_DEMO_WIN&apos; &#125;, &apos;*&apos;);
+                  </code>
+                </p>
+                {editingProduct.demoPredictorUrl?.trim() &&
+                  !normalizeDemoPredictorUrl(editingProduct.demoPredictorUrl) && (
+                    <p className="text-[11px] font-semibold text-red-600">
+                      Only full HTTPS links are allowed (example: https://your-predictor.netlify.app).
+                    </p>
+                  )}
+              </div>
+
+              {/* Optional Referral & Deposit-Gated Unlock Settings */}
+              <div className="rounded-2xl bg-amber-50/75 border border-amber-200 p-3.5 sm:p-4 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingProduct.depositGateEnabled)}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        depositGateEnabled: e.target.checked,
+                        requiredDepositAmount:
+                          editingProduct.requiredDepositAmount ||
+                          DEFAULT_REQUIRED_DEPOSIT_AMOUNT,
+                        depositInviteUrl:
+                          editingProduct.depositInviteUrl ||
+                          DEFAULT_DEPOSIT_INVITE_URL,
+                        depositInviteCode:
+                          editingProduct.depositInviteCode ||
+                          DEFAULT_DEPOSIT_INVITE_CODE,
+                      })
+                    }
+                    className="mt-0.5 w-4 h-4 rounded accent-amber-600 shrink-0"
+                  />
+                  <div>
+                    <span className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                      <Gift className="w-3.5 h-3.5 text-amber-700" />
+                      <span>Deposit-Gated Unlock (Invite Gate · Optional)</span>
+                    </span>
+                    <span className="block text-[11px] text-amber-900/80 mt-0.5">
+                      Adds an &ldquo;Unlock / Buy via Invite&rdquo; option on this product without changing your existing price or buy rates.
+                    </span>
+                  </div>
+                </label>
+
+                {editingProduct.depositGateEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <div>
+                      <label className="text-[11px] font-semibold text-amber-950 block mb-1">
+                        Required Deposit Amount
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="1"
+                        value={
+                          editingProduct.requiredDepositAmount ??
+                          DEFAULT_REQUIRED_DEPOSIT_AMOUNT
+                        }
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            requiredDepositAmount: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-amber-200 bg-white focus:border-amber-600 focus:outline-none text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-amber-950 block mb-1">
+                        Invite Code
+                      </label>
+                      <input
+                        type="text"
+                        value={
+                          editingProduct.depositInviteCode ??
+                          DEFAULT_DEPOSIT_INVITE_CODE
+                        }
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            depositInviteCode: e.target.value,
+                          })
+                        }
+                        placeholder={DEFAULT_DEPOSIT_INVITE_CODE}
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-amber-200 bg-white focus:border-amber-600 focus:outline-none text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-amber-950 block mb-1">
+                        Invite Registration URL (HTTPS)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="url"
+                        value={
+                          editingProduct.depositInviteUrl ??
+                          DEFAULT_DEPOSIT_INVITE_URL
+                        }
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            depositInviteUrl: e.target.value,
+                          })
+                        }
+                        placeholder={DEFAULT_DEPOSIT_INVITE_URL}
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-amber-200 bg-white focus:border-amber-600 focus:outline-none text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2244,6 +2468,14 @@ export function AdminPanel({
                             {(productStats[p.id]?.buyClicks || 0).toLocaleString()} buy
                           </span>
                         </div>
+                        {p.depositGateEnabled && (
+                          <span className="inline-flex items-center gap-1 mt-1 mr-1.5 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-[10px] font-bold text-amber-800">
+                            <Gift className="w-3 h-3" />
+                            <span>
+                              Invite Gate: {(p.requiredDepositAmount || DEFAULT_REQUIRED_DEPOSIT_AMOUNT).toLocaleString('en-US')}
+                            </span>
+                          </span>
+                        )}
                         {!p.isFree &&
                           adminDeliverables[p.id] !== undefined &&
                           !normalizeDownloadUrl(adminDeliverables[p.id]) && (

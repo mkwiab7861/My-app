@@ -73,6 +73,11 @@
         "thumbnails": { "type": "array" },
         "freeDownloadUrl": { "type": "string", "maxLength": 1000 },
         "demoVideoUrl": { "type": "string", "maxLength": 500 },
+        "demoPredictorUrl": { "type": "string", "maxLength": 500 },
+        "depositGateEnabled": { "type": "boolean" },
+        "requiredDepositAmount": { "type": "number" },
+        "depositInviteUrl": { "type": "string", "maxLength": 500 },
+        "depositInviteCode": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -413,6 +418,94 @@
         "intervalMinutes",
         "updatedAt"
       ]
+    },
+    "DemoTestSession": {
+      "title": "DemoTestSession",
+      "description": "One-time per-user per-product predictor demo test record enforcing 3-minute / 4-win auto-lock and providing admin history visibility.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 5, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userKind": { "type": "string", "enum": ["google", "vault", "guest"] },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "username": { "type": "string", "maxLength": 40 },
+        "userContact": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "productFormat": { "type": "string", "enum": ["HTML", "APK", "VIDEO", "PDF", "TOOL"] },
+        "status": { "type": "string", "enum": ["active", "completed", "expired"] },
+        "winsShown": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "maxWins": { "type": "integer", "minimum": 4, "maximum": 4 },
+        "durationSeconds": { "type": "integer", "minimum": 180, "maximum": 180 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endsAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "deviceHint": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userKind",
+        "userName",
+        "productId",
+        "productTitle",
+        "productFormat",
+        "status",
+        "winsShown",
+        "maxWins",
+        "durationSeconds",
+        "startedAt",
+        "endsAt",
+        "updatedAt"
+      ]
+    },
+    "DepositGateClaim": {
+      "title": "DepositGateClaim",
+      "description": "Server- and admin-verified deposit-gated invite claim unlocking a linked product only once status is VERIFIED.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 20, "maxLength": 40, "pattern": "^DGC-[0-9]{6}-[a-f0-9]{16}$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userEmailOrPhone": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "inviteCode": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "inviteUrl": { "type": "string", "minLength": 8, "maxLength": 500 },
+        "requiredDepositAmount": { "type": "number" },
+        "platformUid": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "claimedDepositAmount": { "type": "number" },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "screenshotUrl": { "type": "string", "maxLength": 140000, "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$" },
+        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "VERIFIED", "REJECTED"] },
+        "verificationSource": { "type": "string", "enum": ["manual", "admin", "webhook", "api"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "unlockedDownloadUrl": { "type": "string", "maxLength": 1000 },
+        "attemptCount": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userName",
+        "userEmailOrPhone",
+        "productId",
+        "productTitle",
+        "inviteCode",
+        "inviteUrl",
+        "requiredDepositAmount",
+        "platformUid",
+        "claimedDepositAmount",
+        "status",
+        "verificationSource",
+        "attemptCount",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -495,6 +588,14 @@
     "/admin_secrets/telegram_bot": {
       "schema": { "$ref": "#/entities/TelegramBotConfig" },
       "description": "Owner-only persisted Telegram bot token and auto-sender configuration."
+    },
+    "/demo_test_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DemoTestSession" },
+      "description": "One-time per-user per-product predictor demo test records and admin history."
+    },
+    "/deposit_gate_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/DepositGateClaim" },
+      "description": "Deposit-gated invite verification claims and admin approval queue."
     }
   }
 }

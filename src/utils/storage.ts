@@ -58,6 +58,8 @@ export type AdminTabType =
   | 'wallet'
   | 'support'
   | 'telegram'
+  | 'demos'
+  | 'deposit_gate'
   | 'analytics'
   | 'members'
   | 'products'
@@ -197,7 +199,7 @@ const VALID_CATEGORIES: CategoryFilter[] = [
   'New Predictor',
   'HTML Hack',
   'Trick Videos',
-  'PDF Learning',
+  'Demo Test',
 ];
 
 export function parseHashNavState(): {
@@ -317,6 +319,8 @@ export function loadNavState(): PersistedNavState {
       ? 'Trick Videos'
       : (base.activeCategory as string | undefined) === 'APK Predictor'
       ? 'HTML Hack'
+      : (base.activeCategory as string | undefined) === 'PDF Learning'
+      ? 'All Files'
       : base.activeCategory;
   const activeCategory =
     rawCat && VALID_CATEGORIES.includes(rawCat)
@@ -477,6 +481,8 @@ const VALID_ADMIN_TABS: AdminTabType[] = [
   'wallet',
   'support',
   'telegram',
+  'demos',
+  'deposit_gate',
   'analytics',
   'members',
   'products',

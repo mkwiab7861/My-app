@@ -4370,6 +4370,522 @@ async function startServer() {
     res.json(buildTelegramStatusPayload());
   });
 
+  // --- Referral & Deposit-Gated Product Unlock Verification API ---
+  const DEFAULT_GATE_INVITE_URL =
+    'https://futureworldgm.com/register?invite=FWG01864811';
+  const DEFAULT_GATE_INVITE_CODE = 'FWG01864811';
+  const DEFAULT_GATE_DEPOSIT_AMOUNT = 2000;
+  const CLAIM_ID_RE = /^DGC-[0-9]{6}-[a-f0-9]{16}$/;
+  const SAFE_CODE_RE = /^[A-Za-z0-9_-]{3,40}$/;
+  const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+  interface DepositWebhookReceipt {
+    claimId: string;
+    userId: string;
+    productId: string;
+    inviteCode: string;
+    platformUid: string;
+    depositAmount: number;
+    status: 'VERIFIED' | 'REJECTED';
+    source: 'webhook' | 'api';
+    note: string;
+    receivedAt: string;
+    signature: string;
+  }
+
+  const depositWebhookReceipts = new Map<string, DepositWebhookReceipt>();
+
+  function isSafeExternalHttpsUrl(rawUrl: string): boolean {
+    if (!rawUrl) return false;
+    try {
+      const u = new URL(rawUrl);
+      if (u.protocol !== 'https:') return false;
+      const host = u.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === '0.0.0.0' ||
+        host === '169.254.169.254' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function signDepositReceipt(payload: string): string {
+    return crypto
+      .createHmac('sha256', TG_ADMIN_SESSION_KEY)
+      .update(payload)
+      .digest('hex')
+      .slice(0, 32);
+  }
+
+  function saveWebhookReceipt(receipt: DepositWebhookReceipt): void {
+    depositWebhookReceipts.set(receipt.claimId, receipt);
+    if (depositWebhookReceipts.size > 500) {
+      const firstKey = depositWebhookReceipts.keys().next().value;
+      if (firstKey) depositWebhookReceipts.delete(firstKey);
+    }
+  }
+
+  async function mirrorClaimToAppsScript(
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    const url = (process.env.APPS_SCRIPT_WEBHOOK_URL || '').trim();
+    if (!url || !isSafeExternalHttpsUrl(url)) return;
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname !== 'script.google.com' &&
+        parsed.hostname !== 'script.googleusercontent.com'
+      ) {
+        return;
+      }
+    } catch {
+      return;
+    }
+    const secret = (process.env.DEPOSIT_GATE_WEBHOOK_SECRET || '').trim();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(secret ? { 'X-Deposit-Webhook-Secret': secret } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch {
+      // Optional mirror; non-blocking
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  app.get('/api/deposit-gate/config', (_req: Request, res: Response) => {
+    const externalApiUrl = (process.env.FUTUREWORLD_API_URL || '').trim();
+    const externalApiKey = (process.env.FUTUREWORLD_API_KEY || '').trim();
+    const webhookSecret = (process.env.DEPOSIT_GATE_WEBHOOK_SECRET || '').trim();
+    const appsScriptUrl = (process.env.APPS_SCRIPT_WEBHOOK_URL || '').trim();
+    res.json({
+      defaultInviteUrl: DEFAULT_GATE_INVITE_URL,
+      defaultInviteCode: DEFAULT_GATE_INVITE_CODE,
+      defaultRequiredDepositAmount: DEFAULT_GATE_DEPOSIT_AMOUNT,
+      externalApiConfigured: Boolean(
+        externalApiUrl && externalApiKey && isSafeExternalHttpsUrl(externalApiUrl)
+      ),
+      webhookConfigured: webhookSecret.length >= 16,
+      appsScriptConfigured: Boolean(appsScriptUrl && isSafeExternalHttpsUrl(appsScriptUrl)),
+    });
+  });
+
+  app.post('/api/deposit-gate/verify', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const claimId = cleanText(body?.claimId, 40);
+    const userId = cleanText(body?.userId, 128);
+    const productId = cleanText(body?.productId, 128);
+    const inviteCode = cleanText(body?.inviteCode, 40) || DEFAULT_GATE_INVITE_CODE;
+    const platformUid = cleanText(body?.platformUid, 80);
+    const claimedDepositAmount = Number(body?.claimedDepositAmount || 0);
+    const requiredDepositAmount = Math.max(
+      1,
+      Number(body?.requiredDepositAmount || DEFAULT_GATE_DEPOSIT_AMOUNT)
+    );
+    const transactionRef = cleanText(body?.transactionRef, 120);
+
+    if (!CLAIM_ID_RE.test(claimId) || !SAFE_ID_RE.test(userId) || !SAFE_ID_RE.test(productId)) {
+      res.status(400).json({ ok: false, error: 'Invalid verification claim identifiers.' });
+      return;
+    }
+    if (!SAFE_CODE_RE.test(inviteCode)) {
+      res.status(400).json({ ok: false, error: 'Invalid invite code format.' });
+      return;
+    }
+    if (platformUid.length < 2) {
+      res.status(400).json({ ok: false, error: 'Platform User ID / UID is required.' });
+      return;
+    }
+    if (!Number.isFinite(claimedDepositAmount) || claimedDepositAmount < requiredDepositAmount) {
+      res.status(400).json({
+        ok: false,
+        error: `Deposit amount must be at least ${requiredDepositAmount.toLocaleString('en-US')}.`,
+      });
+      return;
+    }
+
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(`dgate_${clientIp}`, Date.now())) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many verification attempts. Please wait a few minutes.',
+      });
+      return;
+    }
+
+    // Check if a secret-authenticated webhook already verified this claim
+    const cachedReceipt = depositWebhookReceipts.get(claimId);
+    if (
+      cachedReceipt &&
+      cachedReceipt.userId === userId &&
+      cachedReceipt.productId === productId &&
+      cachedReceipt.inviteCode.toUpperCase() === inviteCode.toUpperCase()
+    ) {
+      res.json({
+        ok: true,
+        mode: cachedReceipt.source,
+        status: cachedReceipt.status,
+        verified: cachedReceipt.status === 'VERIFIED',
+        receipt: cachedReceipt,
+        message:
+          cachedReceipt.status === 'VERIFIED'
+            ? 'Webhook confirmed invite & deposit. Awaiting final product link sync.'
+            : cachedReceipt.note || 'Verification rejected by webhook.',
+      });
+      return;
+    }
+
+    // Optional automated third-party API sync (strict SSRF-guarded HTTPS)
+    const apiUrl = (process.env.FUTUREWORLD_API_URL || '').trim();
+    const apiKey = (process.env.FUTUREWORLD_API_KEY || '').trim();
+    if (apiUrl && apiKey && isSafeExternalHttpsUrl(apiUrl)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const apiResp = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            claimId,
+            userId,
+            productId,
+            platformUid,
+            inviteCode,
+            minDepositAmount: requiredDepositAmount,
+            claimedDepositAmount,
+            transactionRef,
+          }),
+          signal: controller.signal,
+        });
+        if (apiResp.ok) {
+          const apiJson = (await apiResp.json()) as {
+            inviteMatched?: boolean;
+            depositAmount?: number;
+            verified?: boolean;
+            reason?: string;
+          };
+          const depositOk =
+            typeof apiJson.depositAmount === 'number' &&
+            apiJson.depositAmount >= requiredDepositAmount;
+          const isVerified = Boolean(
+            apiJson.verified === true || (apiJson.inviteMatched === true && depositOk)
+          );
+          const status: 'VERIFIED' | 'REJECTED' = isVerified ? 'VERIFIED' : 'REJECTED';
+          const receipt: DepositWebhookReceipt = {
+            claimId,
+            userId,
+            productId,
+            inviteCode,
+            platformUid,
+            depositAmount:
+              typeof apiJson.depositAmount === 'number'
+                ? apiJson.depositAmount
+                : claimedDepositAmount,
+            status,
+            source: 'api',
+            note: cleanText(apiJson.reason, 220),
+            receivedAt: new Date().toISOString(),
+            signature: signDepositReceipt(`${claimId}|${userId}|${productId}|${inviteCode}|${status}`),
+          };
+          saveWebhookReceipt(receipt);
+          void mirrorClaimToAppsScript({ event: 'api_check', ...receipt });
+          res.json({
+            ok: true,
+            mode: 'api',
+            status,
+            verified: isVerified,
+            receipt,
+            message: isVerified
+              ? 'Automated API verified your invite & deposit. Admin will sync the unlocked link shortly.'
+              : receipt.note || 'Deposit or invite code could not be verified automatically.',
+          });
+          return;
+        }
+      } catch {
+        // Fall through cleanly to manual verification queue
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Honest manual fallback when automated third-party API sync is not connected
+    void mirrorClaimToAppsScript({
+      event: 'claim_submitted',
+      claimId,
+      userId,
+      productId,
+      inviteCode,
+      platformUid,
+      claimedDepositAmount,
+      requiredDepositAmount,
+      transactionRef,
+      status: 'PENDING_VERIFICATION',
+      submittedAt: new Date().toISOString(),
+    });
+
+    res.json({
+      ok: true,
+      mode: 'manual',
+      status: 'PENDING_VERIFICATION',
+      verified: false,
+      disclaimer:
+        'Automated third-party API sync for FutureWorldGM is not connected on this server. Your request stays securely locked as PENDING_VERIFICATION until the store admin or verified webhook approves your invite & deposit.',
+      message: 'Claim submitted and queued for verification.',
+    });
+  });
+
+  app.post('/api/deposit-gate/webhook', (req: Request, res: Response) => {
+    const expectedSecret = (process.env.DEPOSIT_GATE_WEBHOOK_SECRET || '').trim();
+    if (expectedSecret.length < 16) {
+      res.status(503).json({
+        ok: false,
+        error: 'Webhook secret not configured. Set DEPOSIT_GATE_WEBHOOK_SECRET in Settings -> Secrets.',
+      });
+      return;
+    }
+    const providedSecret = String(req.headers['x-deposit-webhook-secret'] || '').trim();
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    const providedBuf = Buffer.from(providedSecret, 'utf8');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      res.status(403).json({ ok: false, error: 'Invalid webhook secret.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const claimId = cleanText(body?.claimId, 40);
+    const userId = cleanText(body?.userId, 128);
+    const productId = cleanText(body?.productId, 128);
+    const inviteCode = cleanText(body?.inviteCode, 40);
+    const platformUid = cleanText(body?.platformUid, 80);
+    const depositAmount = Number(body?.depositAmount || 0);
+    const requiredDepositAmount = Math.max(
+      1,
+      Number(body?.requiredDepositAmount || DEFAULT_GATE_DEPOSIT_AMOUNT)
+    );
+    const rawStatus = cleanText(body?.status, 30).toUpperCase();
+    const note = cleanText(body?.reason || body?.note, 240);
+
+    if (!CLAIM_ID_RE.test(claimId) || !SAFE_ID_RE.test(userId) || !SAFE_ID_RE.test(productId)) {
+      res.status(400).json({ ok: false, error: 'Invalid claimId, userId, or productId.' });
+      return;
+    }
+    if (!SAFE_CODE_RE.test(inviteCode)) {
+      res.status(400).json({ ok: false, error: 'Invalid inviteCode.' });
+      return;
+    }
+    if (rawStatus !== 'VERIFIED' && rawStatus !== 'REJECTED') {
+      res.status(400).json({ ok: false, error: 'status must be VERIFIED or REJECTED.' });
+      return;
+    }
+    if (rawStatus === 'VERIFIED' && (!Number.isFinite(depositAmount) || depositAmount < requiredDepositAmount)) {
+      res.status(400).json({
+        ok: false,
+        error: `Cannot verify deposit below required threshold (${requiredDepositAmount}).`,
+      });
+      return;
+    }
+
+    const receipt: DepositWebhookReceipt = {
+      claimId,
+      userId,
+      productId,
+      inviteCode,
+      platformUid,
+      depositAmount: Number.isFinite(depositAmount) ? depositAmount : 0,
+      status: rawStatus,
+      source: 'webhook',
+      note,
+      receivedAt: new Date().toISOString(),
+      signature: signDepositReceipt(`${claimId}|${userId}|${productId}|${inviteCode}|${rawStatus}`),
+    };
+    saveWebhookReceipt(receipt);
+    void mirrorClaimToAppsScript({ event: 'webhook_verified', ...receipt });
+
+    res.json({ ok: true, receipt });
+  });
+
+  app.get('/api/deposit-gate/webhook-receipts', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      receipts: Array.from(depositWebhookReceipts.values()),
+    });
+  });
+
+  app.post('/api/deposit-gate/admin/decision', async (req: Request, res: Response) => {
+    const authCheck = await verifyAdminBearerToken(req);
+    if (!authCheck.ok) {
+      res.status(401).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const claimId = cleanText(body?.claimId, 40);
+    const userId = cleanText(body?.userId, 128);
+    const productId = cleanText(body?.productId, 128);
+    const inviteCode = cleanText(body?.inviteCode, 40);
+    const decision = cleanText(body?.decision, 20).toUpperCase();
+    const depositAmount = Number(body?.depositAmount || 0);
+    const requiredDepositAmount = Math.max(
+      1,
+      Number(body?.requiredDepositAmount || DEFAULT_GATE_DEPOSIT_AMOUNT)
+    );
+    const reason = cleanText(body?.reason, 300);
+
+    if (!CLAIM_ID_RE.test(claimId) || !SAFE_ID_RE.test(userId) || !SAFE_ID_RE.test(productId)) {
+      res.status(400).json({ ok: false, error: 'Invalid claim payload.' });
+      return;
+    }
+    if (decision !== 'APPROVE' && decision !== 'REJECT') {
+      res.status(400).json({ ok: false, error: 'decision must be APPROVE or REJECT.' });
+      return;
+    }
+    if (decision === 'APPROVE') {
+      if (!Number.isFinite(depositAmount) || depositAmount < requiredDepositAmount) {
+        res.status(400).json({
+          ok: false,
+          error: `Verified deposit must be >= ${requiredDepositAmount}.`,
+        });
+        return;
+      }
+      if (!SAFE_CODE_RE.test(inviteCode)) {
+        res.status(400).json({ ok: false, error: 'Valid invite code confirmation required.' });
+        return;
+      }
+    } else if (!reason) {
+      res.status(400).json({ ok: false, error: 'Rejection reason is required.' });
+      return;
+    }
+
+    const decidedAt = new Date().toISOString();
+    const status: 'VERIFIED' | 'REJECTED' = decision === 'APPROVE' ? 'VERIFIED' : 'REJECTED';
+    const receipt = {
+      claimId,
+      userId,
+      productId,
+      inviteCode,
+      depositAmount,
+      status,
+      reason,
+      decidedAt,
+      signature: signDepositReceipt(`${claimId}|${userId}|${productId}|${inviteCode}|${status}|${decidedAt}`),
+    };
+    void mirrorClaimToAppsScript({ event: 'admin_decision', ...receipt });
+    res.json({ ok: true, receipt });
+  });
+
+  app.get('/api/deposit-gate/apps-script-template', (_req: Request, res: Response) => {
+    const code = `// Google Apps Script Web App (Deploy as Web App -> Execute as: Me -> Access: Anyone)
+// 1. Create a Google Sheet with tab name: DepositClaims
+// 2. Row 1 headers:
+//    timestamp | claimId | userId | productId | inviteCode | platformUid | depositAmount | transactionRef | status | reason | verifiedBy
+// 3. Project Settings -> Script Properties:
+//    WEBHOOK_SECRET = <your strong random secret>
+//    INVITE_CODE    = ${DEFAULT_GATE_INVITE_CODE}
+//    MIN_DEPOSIT    = ${DEFAULT_GATE_DEPOSIT_AMOUNT}
+
+function doPost(e) {
+  var props = PropertiesService.getScriptProperties();
+  var secret = props.getProperty('WEBHOOK_SECRET') || '';
+  var body = JSON.parse(e.postData.contents || '{}');
+  if (!secret || body.secret !== secret) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Unauthorized' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('DepositClaims');
+  if (!sheet) throw new Error('Sheet DepositClaims not found');
+
+  var action = body.action || 'submit';
+  if (action === 'submit') {
+    var minDep = Number(props.getProperty('MIN_DEPOSIT') || ${DEFAULT_GATE_DEPOSIT_AMOUNT});
+    if (Number(body.depositAmount || 0) < minDep) {
+      return jsonOut({ ok: false, error: 'Deposit below minimum ' + minDep });
+    }
+    sheet.appendRow([
+      new Date().toISOString(),
+      body.claimId || '',
+      body.userId || '',
+      body.productId || '',
+      body.inviteCode || props.getProperty('INVITE_CODE'),
+      body.platformUid || '',
+      Number(body.depositAmount || 0),
+      body.transactionRef || '',
+      'PENDING_VERIFICATION',
+      '',
+      ''
+    ]);
+    return jsonOut({ ok: true, status: 'PENDING_VERIFICATION' });
+  }
+
+  if (action === 'status') {
+    var rows = sheet.getDataRange().getValues();
+    for (var i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][1]) === String(body.claimId)) {
+        return jsonOut({
+          ok: true,
+          claimId: rows[i][1],
+          status: rows[i][8],
+          reason: rows[i][9]
+        });
+      }
+    }
+    return jsonOut({ ok: false, status: 'NOT_FOUND' });
+  }
+  return jsonOut({ ok: false, error: 'Unknown action' });
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+    res.json({
+      ok: true,
+      sheetName: 'DepositClaims',
+      headers: [
+        'timestamp',
+        'claimId',
+        'userId',
+        'productId',
+        'inviteCode',
+        'platformUid',
+        'depositAmount',
+        'transactionRef',
+        'status',
+        'reason',
+        'verifiedBy',
+      ],
+      code,
+    });
+  });
+
   app.post('/api/order-alert/verify-approve', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | undefined;
     const orderId = cleanText(body?.orderId, 40);

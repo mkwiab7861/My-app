@@ -6,14 +6,19 @@ import {
   Download,
   Eye,
   Flame,
+  FlaskConical,
+  Gift,
   Heart,
+  Lock,
   Play,
   Share2,
   ShoppingCart,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import {
   convertPkrToInr,
+  DepositGateStatus,
   formatProductTypeLabel,
   getProductAgeInfo,
   Product,
@@ -34,6 +39,12 @@ interface ProductCardProps {
   onDownloadFree: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onShareProduct?: (product: Product) => void;
+  demoMode?: boolean;
+  demoStatus?: 'available' | 'active' | 'used';
+  demoWinsShown?: number;
+  onStartDemo?: (product: Product) => void;
+  depositClaimStatus?: DepositGateStatus;
+  onOpenDepositGate?: (product: Product) => void;
 }
 
 export const ProductCard = memo(function ProductCard({
@@ -48,6 +59,12 @@ export const ProductCard = memo(function ProductCard({
   onDownloadFree,
   onAddToCart,
   onShareProduct,
+  demoMode = false,
+  demoStatus = 'available',
+  demoWinsShown = 0,
+  onStartDemo,
+  depositClaimStatus,
+  onOpenDepositGate,
 }: ProductCardProps) {
   const showBadge = product.isFree ? 'FREE' : product.discountBadge;
   const highlight = useMemo(
@@ -493,7 +510,37 @@ export const ProductCard = memo(function ProductCard({
 
         {/* Action Buttons */}
         <div className="mt-2.5 sm:mt-3 flex items-center gap-1.5 sm:gap-2">
-          {product.isFree ? (
+          {demoMode && onStartDemo ? (
+            demoStatus === 'used' ? (
+              <button
+                type="button"
+                onClick={() => onViewProduct(product)}
+                className="w-full min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Demo Used ({demoWinsShown}/4) · Buy
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartDemo(product)}
+                className={`w-full min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3.5 rounded-xl text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform whitespace-nowrap shadow-sm ${
+                  demoStatus === 'active'
+                    ? 'bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400'
+                    : 'bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>
+                  {demoStatus === 'active'
+                    ? `Resume Demo (${demoWinsShown}/4)`
+                    : 'Start Demo Test'}
+                </span>
+              </button>
+            )
+          ) : product.isFree ? (
             <button
               type="button"
               onClick={() => onDownloadFree(product)}
@@ -533,6 +580,47 @@ export const ProductCard = memo(function ProductCard({
             </>
           )}
         </div>
+
+        {!demoMode && product.depositGateEnabled && onOpenDepositGate && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDepositGate(product);
+            }}
+            className={`mt-1.5 w-full min-h-[34px] px-2.5 rounded-xl border text-[10px] sm:text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition-all whitespace-nowrap ${
+              depositClaimStatus === 'VERIFIED'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                : depositClaimStatus === 'PENDING_VERIFICATION'
+                ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                : depositClaimStatus === 'REJECTED'
+                ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                : 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-300 text-amber-900 hover:from-amber-100 hover:to-orange-100'
+            }`}
+          >
+            {depositClaimStatus === 'VERIFIED' ? (
+              <>
+                <Unlock className="w-3 h-3 shrink-0" />
+                <span>Unlocked · Open</span>
+              </>
+            ) : depositClaimStatus === 'PENDING_VERIFICATION' ? (
+              <>
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>Pending Verify</span>
+              </>
+            ) : depositClaimStatus === 'REJECTED' ? (
+              <>
+                <Gift className="w-3 h-3 shrink-0" />
+                <span>Rejected · Retry</span>
+              </>
+            ) : (
+              <>
+                <Gift className="w-3 h-3 shrink-0" />
+                <span>Unlock / Buy via Invite</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
     </article>
   );

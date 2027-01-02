@@ -25,6 +25,7 @@ import {
   LEGACY_SUPPORT_TELEGRAM_HANDLES,
 } from '../data/defaultStore';
 import { normalizeDemoVideoUrl } from '../utils/demoVideo';
+import { normalizeDemoPredictorUrl } from './demoTestStore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Coupon,
@@ -502,6 +503,23 @@ export function subscribePublicStore(
           demoVideoUrl:
             typeof d.demoVideoUrl === 'string' && d.demoVideoUrl.trim()
               ? d.demoVideoUrl.trim()
+              : undefined,
+          demoPredictorUrl:
+            typeof d.demoPredictorUrl === 'string' && d.demoPredictorUrl.trim()
+              ? d.demoPredictorUrl.trim()
+              : undefined,
+          depositGateEnabled: Boolean(d.depositGateEnabled),
+          requiredDepositAmount:
+            typeof d.requiredDepositAmount === 'number' && d.requiredDepositAmount >= 1
+              ? d.requiredDepositAmount
+              : undefined,
+          depositInviteUrl:
+            typeof d.depositInviteUrl === 'string' && d.depositInviteUrl.trim()
+              ? d.depositInviteUrl.trim()
+              : undefined,
+          depositInviteCode:
+            typeof d.depositInviteCode === 'string' && d.depositInviteCode.trim()
+              ? d.depositInviteCode.trim()
               : undefined,
           createdAt: timestampToIso(d.createdAt),
         };
@@ -1318,6 +1336,31 @@ export async function saveProductToFirestore(
     if (rawDemoVideo) {
       payload.demoVideoUrl = rawDemoVideo;
     }
+    const rawDemoPredictor = normalizeDemoPredictorUrl(product.demoPredictorUrl);
+    if (rawDemoPredictor) {
+      payload.demoPredictorUrl = rawDemoPredictor;
+    }
+    payload.depositGateEnabled = Boolean(product.depositGateEnabled);
+    if (
+      typeof product.requiredDepositAmount === 'number' &&
+      Number.isFinite(product.requiredDepositAmount) &&
+      product.requiredDepositAmount >= 1
+    ) {
+      payload.requiredDepositAmount = Math.min(
+        10000000,
+        Math.round(product.requiredDepositAmount)
+      );
+    }
+    const rawInviteUrl = (product.depositInviteUrl || '').trim();
+    if (/^https:\/\//i.test(rawInviteUrl)) {
+      payload.depositInviteUrl = clampStr(rawInviteUrl, 500);
+    }
+    const rawInviteCode = (product.depositInviteCode || '')
+      .trim()
+      .replace(/[^A-Za-z0-9_-]/g, '');
+    if (rawInviteCode.length >= 3) {
+      payload.depositInviteCode = rawInviteCode.slice(0, 40);
+    }
 
     batch.set(prodRef, payload);
     batch.set(delivRef, {
@@ -1959,6 +2002,22 @@ export async function seedDefaultStoreToFirestore(
       const rawSeedDemo = normalizeDemoVideoUrl(product.demoVideoUrl);
       if (rawSeedDemo) {
         docData.demoVideoUrl = rawSeedDemo;
+      }
+      const rawSeedPred = normalizeDemoPredictorUrl(product.demoPredictorUrl);
+      if (rawSeedPred) {
+        docData.demoPredictorUrl = rawSeedPred;
+      }
+      if (product.depositGateEnabled) {
+        docData.depositGateEnabled = true;
+        if (product.requiredDepositAmount && product.requiredDepositAmount >= 1) {
+          docData.requiredDepositAmount = Math.round(product.requiredDepositAmount);
+        }
+        if (product.depositInviteUrl && /^https:\/\//i.test(product.depositInviteUrl)) {
+          docData.depositInviteUrl = clampStr(product.depositInviteUrl, 500);
+        }
+        if (product.depositInviteCode) {
+          docData.depositInviteCode = clampStr(product.depositInviteCode, 40);
+        }
       }
 
       batch.set(doc(db, 'products', product.id), docData);

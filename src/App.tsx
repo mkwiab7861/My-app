@@ -8,6 +8,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   CheckCircle2,
   Flame,
+  FlaskConical,
   Headphones,
   Search,
   ShoppingBag,
@@ -62,6 +63,16 @@ const TelegramOwnerAdminView = lazy(() =>
     default: m.TelegramOwnerAdminView,
   }))
 );
+const DemoTestModal = lazy(() =>
+  import('./components/DemoTestModal').then((m) => ({
+    default: m.DemoTestModal,
+  }))
+);
+const DepositGateModal = lazy(() =>
+  import('./components/DepositGateModal').then((m) => ({
+    default: m.DepositGateModal,
+  }))
+);
 
 function ViewFallback() {
   return (
@@ -113,6 +124,8 @@ import {
   CartItem,
   CategoryFilter,
   convertPkrToInr,
+  DemoTestSession,
+  DepositGateClaim,
   formatProductTypeLabel,
   getProductAgeInfo,
   Order,
@@ -133,6 +146,16 @@ import {
   WalletSummary,
   WalletTransaction,
 } from './types/store';
+import {
+  resolveDemoUiState,
+  startOrResumeDemoSession,
+  subscribeAdminDemoSessions,
+  subscribeUserDemoSessions,
+} from './services/demoTestStore';
+import {
+  subscribeAdminDepositClaims,
+  subscribeUserDepositClaims,
+} from './services/depositGateStore';
 import {
   buildProductShareUrl,
   creditOrderReferralCommission,
@@ -180,7 +203,7 @@ const CATEGORY_FILTERS: CategoryFilter[] = [
   'New Predictor',
   'HTML Hack',
   'Trick Videos',
-  'PDF Learning',
+  'Demo Test',
 ];
 
 export default function App() {
@@ -236,6 +259,25 @@ export default function App() {
   const [myReferrals, setMyReferrals] = useState<ReferralRecord[]>([]);
   const [adminWalletTxs, setAdminWalletTxs] = useState<WalletTransaction[]>([]);
   const [publicActivities, setPublicActivities] = useState<PublicActivity[]>([]);
+  const [userDemoSessions, setUserDemoSessions] = useState<
+    Record<string, DemoTestSession>
+  >({});
+  const [adminDemoSessions, setAdminDemoSessions] = useState<DemoTestSession[]>(
+    []
+  );
+  const [activeDemo, setActiveDemo] = useState<{
+    product: Product;
+    session: DemoTestSession;
+  } | null>(null);
+  const [startingDemoId, setStartingDemoId] = useState<string | null>(null);
+  const [userDepositClaims, setUserDepositClaims] = useState<
+    Record<string, DepositGateClaim>
+  >({});
+  const [adminDepositClaims, setAdminDepositClaims] = useState<
+    DepositGateClaim[]
+  >([]);
+  const [activeDepositGateProduct, setActiveDepositGateProduct] =
+    useState<Product | null>(null);
 
   const storeHydrated =
     cloudProducts !== null &&
@@ -781,6 +823,8 @@ export default function App() {
       });
       setUserWalletTxs([]);
       setMyReferrals([]);
+      setAdminDemoSessions([]);
+      setAdminDepositClaims([]);
       return;
     }
     const unsubOrders = subscribeOrders(
@@ -800,6 +844,8 @@ export default function App() {
     let unsubStats: (() => void) | undefined;
     let unsubAdminSupport: (() => void) | undefined;
     let unsubAdminWallet: (() => void) | undefined;
+    let unsubAdminDemos: (() => void) | undefined;
+    let unsubAdminDepositClaims: (() => void) | undefined;
     const unsubWalletSum = subscribeWalletSummary(uid, setWalletSummary);
     const unsubWalletTx = subscribeUserWalletTransactions(uid, setUserWalletTxs);
     const unsubMyReferrals = subscribeUserReferrals(uid, setMyReferrals);
@@ -846,6 +892,24 @@ export default function App() {
         }
       );
 
+      unsubAdminDemos = subscribeAdminDemoSessions(
+        (sessions) => setAdminDemoSessions(sessions),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          }
+        }
+      );
+
+      unsubAdminDepositClaims = subscribeAdminDepositClaims(
+        (claims) => setAdminDepositClaims(claims),
+        (err) => {
+          if (isTransientNetworkError(err)) {
+            showToast('Connection interrupted — reconnecting...');
+          }
+        }
+      );
+
       fetchAdminDeliverables()
         .then((map) => setAdminDeliverables(map))
         .catch((err) => {
@@ -860,6 +924,8 @@ export default function App() {
       setProductStats({});
       setAdminSupportTickets([]);
       setAdminWalletTxs([]);
+      setAdminDemoSessions([]);
+      setAdminDepositClaims([]);
     }
 
     return () => {
@@ -871,8 +937,22 @@ export default function App() {
       if (unsubStats) unsubStats();
       if (unsubAdminSupport) unsubAdminSupport();
       if (unsubAdminWallet) unsubAdminWallet();
+      if (unsubAdminDemos) unsubAdminDemos();
+      if (unsubAdminDepositClaims) unsubAdminDepositClaims();
     };
   }, [authReady, uid, isAdminAccount]);
+
+  // 3b. Keep current user/guest one-time demo sessions & deposit-gate claims synced
+  useEffect(() => {
+    if (!authReady) return;
+    const guestId = getOrCreateGuestId();
+    const unsubDemos = subscribeUserDemoSessions(user, guestId, setUserDemoSessions);
+    const unsubClaims = subscribeUserDepositClaims(user, setUserDepositClaims);
+    return () => {
+      unsubDemos();
+      unsubClaims();
+    };
+  }, [authReady, user]);
 
   // Silently wake and restore the owner's permanently saved Telegram bot after server restarts
   useEffect(() => {
@@ -1172,14 +1252,13 @@ export default function App() {
     const matched = products.filter((product) => {
       const matchesCategory =
         activeCategory === 'All Files' ||
+        activeCategory === 'Demo Test' ||
         (activeCategory === 'New Predictor' &&
           Boolean(getProductAgeInfo(product.createdAt)?.isFresh)) ||
         (activeCategory === 'HTML Hack' &&
           (product.format === 'HTML' ||
             /\.html?$/i.test(product.fileName || ''))) ||
-        (activeCategory === 'Trick Videos' && product.format === 'VIDEO') ||
-        (activeCategory === 'PDF Learning' &&
-          (product.format === 'PDF' || product.format === 'TOOL'));
+        (activeCategory === 'Trick Videos' && product.format === 'VIDEO');
 
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -1350,6 +1429,39 @@ export default function App() {
       void handleCopyText(url, 'Product link');
     },
     [referralSettings.publicSiteUrl, shareRefCode, handleCopyText]
+  );
+
+  const handleStartDemo = useCallback(
+    async (prod: Product) => {
+      if (startingDemoId === prod.id) return;
+      if (!isCloudSeeded && !isAdminAccount) {
+        showToast('Store data is loading — please try again in a moment.');
+        return;
+      }
+      setStartingDemoId(prod.id);
+      try {
+        const guestId = getOrCreateGuestId();
+        const session = await startOrResumeDemoSession({
+          user,
+          guestId,
+          product: prod,
+        });
+        setUserDemoSessions((prev) => ({
+          ...prev,
+          [prod.id]: session,
+        }));
+        setActiveDemo({ product: prod, session });
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Could not open demo test right now.'
+        );
+      } finally {
+        setStartingDemoId(null);
+      }
+    },
+    [startingDemoId, isCloudSeeded, isAdminAccount, user, showToast]
   );
 
   const handleUpdateCartQty = (productId: string, delta: number) => {
@@ -1867,12 +1979,17 @@ export default function App() {
                 {CATEGORY_FILTERS.map((cat) => {
                   const isActive = activeCategory === cat;
                   const isNewTab = cat === 'New Predictor';
+                  const isDemoTab = cat === 'Demo Test';
                   const simpleStyle = isActive
                     ? isNewTab
                       ? 'btn-3d-emerald text-white border border-emerald-600'
+                      : isDemoTab
+                      ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white border border-cyan-500 shadow-sm'
                       : 'btn-3d-dark text-white border border-slate-800'
                     : isNewTab
                     ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 shadow-[0_1px_2px_rgba(16,185,129,0.12)]'
+                    : isDemoTab
+                    ? 'bg-cyan-50 border border-cyan-300 text-cyan-800 hover:bg-cyan-100 shadow-[0_1px_2px_rgba(6,182,212,0.12)]'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-teal-50/70 hover:border-teal-300 hover:text-teal-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 
                   return (
@@ -1884,6 +2001,9 @@ export default function App() {
                       onClick={() => setActiveCategory(cat)}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:translate-y-[1px] active:scale-[0.98] transition-[background-color,border-color,color,transform] duration-150 ${simpleStyle}`}
                     >
+                      {isDemoTab && (
+                        <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>{cat}</span>
                       {isNewTab && freshPredictorCount > 0 && (
                         <span
@@ -1952,6 +2072,24 @@ export default function App() {
 
             <h1 className="sr-only">Expert Store — Digital Products Catalog</h1>
 
+            {activeCategory === 'Demo Test' && (
+              <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 border border-cyan-500/35 px-4 py-3.5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 flex items-center justify-center shrink-0">
+                    <FlaskConical className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-bold text-sm text-white">
+                      Free 1-Time Predictor Demo Test (3 Min · 4 Wins)
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-cyan-100/85 leading-snug mt-0.5">
+                      Har product ke asal predictor ka sirf 1 baar free demo test open kar sakte hain. 4 winning complete hone ya 3 minute khatam hone par demo auto-lock ho jayega — uske baad Buy Now se full access milega.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {!storeHydrated ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-5">
                 {[0, 1, 2, 3].map((idx) => (
@@ -2004,22 +2142,31 @@ export default function App() {
                         (recentSales[act.productId] || 0) + 1;
                     }
                   }
-                  return filteredProducts.map((product, idx) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      priority={idx < 4}
-                      storeAvatarUrl={storeAvatarUrl}
-                      pkrPerInrRate={paymentSettings.pkrPerInrRate}
-                      recentVerifiedCount={recentSales[product.id] || 0}
-                      isWishlisted={wishlistIds.includes(product.id)}
-                      onToggleWishlist={handleToggleWishlist}
-                      onViewProduct={handleViewProduct}
-                      onDownloadFree={handleDownloadFree}
-                      onAddToCart={handleAddToCart}
-                      onShareProduct={handleShareProduct}
-                    />
-                  ));
+                  return filteredProducts.map((product, idx) => {
+                    const dSession = userDemoSessions[product.id];
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        priority={idx < 4}
+                        storeAvatarUrl={storeAvatarUrl}
+                        pkrPerInrRate={paymentSettings.pkrPerInrRate}
+                        recentVerifiedCount={recentSales[product.id] || 0}
+                        isWishlisted={wishlistIds.includes(product.id)}
+                        onToggleWishlist={handleToggleWishlist}
+                        onViewProduct={handleViewProduct}
+                        onDownloadFree={handleDownloadFree}
+                        onAddToCart={handleAddToCart}
+                        onShareProduct={handleShareProduct}
+                        demoMode={activeCategory === 'Demo Test'}
+                        demoStatus={resolveDemoUiState(dSession)}
+                        demoWinsShown={dSession?.winsShown || 0}
+                        onStartDemo={handleStartDemo}
+                        depositClaimStatus={userDepositClaims[product.id]?.status}
+                        onOpenDepositGate={(prod) => setActiveDepositGateProduct(prod)}
+                      />
+                    );
+                  });
                 })()}
               </div>
             )}
@@ -2061,6 +2208,12 @@ export default function App() {
               onAddToCart={handleAddToCart}
               onDownloadFree={handleDownloadFree}
               onCopyLink={handleCopyText}
+              demoStatus={resolveDemoUiState(
+                userDemoSessions[selectedProduct.id]
+              )}
+              onStartDemo={handleStartDemo}
+              depositClaim={userDepositClaims[selectedProduct.id] || null}
+              onOpenDepositGate={(prod) => setActiveDepositGateProduct(prod)}
             />
           </Suspense>
         )}
@@ -2198,6 +2351,9 @@ export default function App() {
               supportTickets={adminSupportTickets}
               referralSettings={referralSettings}
               walletTransactions={adminWalletTxs}
+              demoSessions={adminDemoSessions}
+              depositClaims={adminDepositClaims}
+              adminEmail={user?.email || ADMIN_EMAIL}
               isCloudSeeded={isCloudSeeded}
               onBackToCatalog={() => navigateTo('catalog')}
               onLockAdmin={() => {
@@ -2401,7 +2557,51 @@ export default function App() {
         </Suspense>
       )}
 
-      {currentView !== 'admin' && !supportModalOpen && !cartOpen && !authModalOpen && (
+      {activeDemo && (
+        <Suspense fallback={null}>
+          <DemoTestModal
+            product={activeDemo.product}
+            session={activeDemo.session}
+            pkrPerInrRate={paymentSettings.pkrPerInrRate}
+            onSessionUpdated={(updated) => {
+              setUserDemoSessions((prev) => ({
+                ...prev,
+                [updated.productId]: updated,
+              }));
+              setActiveDemo((prev) =>
+                prev && prev.product.id === updated.productId
+                  ? { ...prev, session: updated }
+                  : prev
+              );
+            }}
+            onBuyNow={(prod) => handleBuyNow(prod)}
+            onDownloadFree={(prod) => handleDownloadFree(prod)}
+            onClose={() => setActiveDemo(null)}
+          />
+        </Suspense>
+      )}
+
+      {activeDepositGateProduct && (
+        <Suspense fallback={null}>
+          <DepositGateModal
+            product={activeDepositGateProduct}
+            user={user}
+            guestId={getOrCreateGuestId()}
+            existingClaim={userDepositClaims[activeDepositGateProduct.id] || null}
+            onClaimUpdated={(nextClaim) => {
+              setUserDepositClaims((prev) => ({
+                ...prev,
+                [nextClaim.productId]: nextClaim,
+              }));
+            }}
+            onOpenProduct={(prod) => handleViewProduct(prod)}
+            onClose={() => setActiveDepositGateProduct(null)}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
+
+      {currentView !== 'admin' && !supportModalOpen && !cartOpen && !authModalOpen && !activeDemo && !activeDepositGateProduct && (
         <button
           type="button"
           onClick={() => {
